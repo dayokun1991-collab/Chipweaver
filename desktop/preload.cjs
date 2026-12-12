@@ -34,10 +34,12 @@ contextBridge.exposeInMainWorld('msxdesk', {
   confirm: (message, ok) => call('confirm', message, ok),
   edit: (cmd) => call('edit', cmd),
   ready: () => call('ready'),
+  flush: () => { call('flush').catch(() => {}); },
   close: () => call('close'),
   closeCancelled: () => call('close-cancelled'),
   onMenu: (fn) => on('menu', fn),
   onOpenPath: (fn) => on('open-path', fn),
+  onNotice: (fn) => on('notice', fn),
   // the page answers at once (so the program knows it is alive), then asks
   onCloseRequest: (fn) => on('close-request', () => { call('close-ack'); fn(); }),
 });

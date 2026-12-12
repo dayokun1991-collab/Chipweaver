@@ -157,7 +157,9 @@ document.addEventListener('keydown', (e) => {
   const fkeys = { F5: () => $('v-playlist').click(), F6: () => setView('rack'), F7: () => setView('roll'), F8: () => setView('tracker'), F9: () => $('v-mixer').click() };
   if (fkeys[k]) { e.preventDefault(); fkeys[k](); return; }
   if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(e.shiftKey && !!desk); return; }   // also from a text field
-  if (isTyping(e.target)) return;
+  // (a dropdown has no undo of its own: Ctrl+Z/Y there undo the song)
+  const listUndo = e.target.tagName === 'SELECT' && mod && /^[zZyY]$/.test(k);
+  if (isTyping(e.target) && !listUndo) return;
   if ((e.target.tagName === 'BUTTON' || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ')) return;
 
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); undoRedo(e.shiftKey); return; }
@@ -271,7 +273,11 @@ function fileBase() {
 // hand a file to the user: a Save dialog on the desktop (resolves to the path,
 // or null when cancelled), a download in a browser
 async function download(blob, name) {
-  if (desk) return desk.saveFile({ name, data: new Uint8Array(await blob.arrayBuffer()), kind: name.split('.').pop().toLowerCase() });
+  if (desk) {
+    // while its dialog is up, nothing else replaces the song or asks (see busy())
+    app.saving = (app.saving || 0) + 1;
+    try { return await desk.saveFile({ name, data: new Uint8Array(await blob.arrayBuffer()), kind: name.split('.').pop().toLowerCase() }); } finally { app.saving--; }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -285,12 +291,19 @@ async function download(blob, name) {
 async function saveMTK(as = false) {
   commitField();                             // a value still being typed counts
   const data = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });
+  const song = app.song;
   let where;
   try {
-    if (desk && app.filePath && !as) where = await desk.writeFile(app.filePath, data);
-    else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? fileName(app.filePath) : `${fileBase()}.mtk`);
+    if (desk && app.filePath && !as) {
+      app.saving = (app.saving || 0) + 1;
+      try { where = await desk.writeFile(app.filePath, data); } finally { app.saving--; }
+    } else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? fileName(app.filePath) : `${fileBase()}.mtk`);
   } catch (err) { showStatus(`Not saved: ${err.message}`, 8000); return false; }
   if (!where) return false;                  // cancelled
+  if (app.song !== song) {                   // another song was opened meanwhile: it keeps its own file
+    showStatus(`Saved ${fileName(where)} (the song you saved – another one is open now)`, 8000);
+    return false;
+  }
   if (desk) { app.filePath = where; app.cleanMTK = data; }
   app.saved = true;
   saveNow();
@@ -392,8 +405,16 @@ if (desk) {
   // roll's (as with their Ctrl keys)
   const editCmd = (cmd) => {
     const el = document.activeElement;
-    if (isTyping(el)) { desk.edit(cmd); return; }
-    if (document.querySelector('dialog[open]')) return;
+    if (isTyping(el) && el.tagName !== 'SELECT') { desk.edit(cmd); return; }
+    const dlg = document.querySelector('dialog[open]');
+    const sel = window.getSelection();
+    const text = sel && !sel.isCollapsed && sel.toString();
+    // text selected on the page (song info, status, Help): copy that
+    if (cmd === 'copy' && text) { desk.edit('copy'); return; }
+    if (dlg) {                                 // one of the page's dialogs: its text
+      if (cmd === 'selectAll') sel?.selectAllChildren(dlg);
+      return;
+    }
     if (cmd === 'undo' || cmd === 'redo') { undoRedo(cmd === 'redo'); return; }
     const key = { cut: 'x', copy: 'c', paste: 'v', selectAll: 'a' }[cmd];
     (el && el !== document.body ? el : document).dispatchEvent(new KeyboardEvent('keydown', {
@@ -415,23 +436,32 @@ if (desk) {
     selectAll: () => editCmd('selectAll'),
   };
   // with one of the page's dialogs open, only editing and saving go on
-  const IN_DIALOG = new Set(['save', 'saveAs', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']);
+  const EDIT = new Set(['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']);
+  const IN_DIALOG = new Set(['save', 'saveAs', ...EDIT]);
+  // a question or a Save dialog is up: wait for it (a file opened from outside
+  // meanwhile opens after it)
+  const busy = () => app.asking || app.saving > 0;
+  const whenFree = async () => { while (busy()) await new Promise((r) => setTimeout(r, 150)); };
   desk.onMenu((cmd) => {
+    if (app.saving && !EDIT.has(cmd)) return;            // a Save dialog is up: that first
     if ((document.querySelector('dialog[open]') || app.asking) && !IN_DIALOG.has(cmd)) return;
     MENU[cmd]?.();
   });
   // a song double-clicked in the file manager, or given to a second launch
   desk.onOpenPath(async (path, more) => {
-    if (!await confirmDiscard()) return;
+    await whenFree();
+    if (!await confirmDiscard()) { showStatus(`${fileName(path)} was not opened`, 6000); return; }
     try {
       const f = await desk.readFile(path);
       openBytes(f.data, f.name, /\.mtk$/i.test(f.name) ? f.path : null);
       if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
     } catch (err) { showStatus(`Could not open ${fileName(path)}: ${err.message}`, 8000); }
   });
+  // a song file from outside that can't be opened (not a song, not on this computer)
+  desk.onNotice((text) => showStatus(text, 8000));
   // closing the window: offer to save first ("Don't Save" also drops the autosave)
   desk.onCloseRequest(async () => {
-    if (app.asking) { desk.closeCancelled(); return; }      // a question is up: that one first
+    if (busy()) { desk.closeCancelled(); return; }      // a question or Save dialog is up: that one first
     app.asking = true;
     try {
       commitField();
@@ -474,8 +504,15 @@ if (desk) {
       note = `${name} is no longer where it was: this is the copy from last time`;
       saved = false;
     } else if (saved) {                     // nothing unsaved: the file as it is now
-      try { song = Song.fromMTK(disk.data); clean = new Uint8Array(disk.data); } catch { /* keep the copy */ }
-      if (disk.changed) note = `${name} was changed elsewhere: opened as it is now`;
+      let ok = true;
+      try { song = Song.fromMTK(disk.data); clean = new Uint8Array(disk.data); } catch { ok = false; }
+      if (!ok) {                            // damaged on disk: the copy from last time, as unsaved
+        note = `${name} can no longer be read: this is the copy from last time (Save replaces the file)`;
+        saved = false;
+      } else if (disk.changed) {
+        note = `${name} was changed elsewhere: opened as it is now`;
+        rack = null;                        // its channel rack, not the one of the old copy
+      }
     } else if (disk.changed) {
       note = `${name} was changed elsewhere since your last save: Save will ask before replacing it`;
     } else clean = new Uint8Array(disk.data);

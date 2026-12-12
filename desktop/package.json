@@ -72,6 +72,10 @@
           "from": "linux/msxtrack-studio.sh",
           "to": "msxtrack-studio.sh"
         }
+      ],
+      "mimeTypes": [
+        "audio/midi",
+        "audio/x-midi"
       ]
     },
     "extraResources": [

@@ -5,6 +5,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell } = 
 const fs = require('node:fs');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const IS_MAC = process.platform === 'darwin';
 
 const SCHEME = 'msxtrack';
 const ORIGIN = `${SCHEME}://studio`;
@@ -25,16 +26,26 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
   + "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 // the export formats the page may save, and their dialog filters
-const KINDS = {
+const KINDS = Object.freeze(Object.assign(Object.create(null), {
   mtk: 'MSXTRACK song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
-};
+}));
+const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
 
 // a packaged build does not take debugging switches (Node's are off by fuses).
-// The test build (npm run dist:test) is driven by Playwright through them.
+// Chromium takes them with one dash or two, so both spellings are checked,
+// and Chromium's own list too. The test build (npm run dist:test) is driven
+// by Playwright through them.
 const TEST_BUILD = (() => { try { return require('./package.json').testBuild === true; } catch { return false; } })();
-if (app.isPackaged && !TEST_BUILD && process.argv.some((a) => /^--(remote-debugging-(port|pipe|address)|inspect|inspect-brk|js-flags)\b/.test(a))) {
+const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'remote-debugging-io-pipes',
+  'remote-allow-origins', 'inspect', 'inspect-brk', 'inspect-port', 'inspect-publish-uid', 'js-flags', 'auto-open-devtools-for-tabs'];
+const debugSwitch = () => process.argv.slice(1).some((a) => {
+  const m = /^--?([a-z0-9-]+)/i.exec(a);
+  return m && DEBUG_SWITCHES.includes(m[1].toLowerCase());
+}) || DEBUG_SWITCHES.some((s) => app.commandLine.hasSwitch(s));
+if (app.isPackaged && !TEST_BUILD && debugSwitch()) {
   process.stderr.write('MSXTRACK Studio: debugging switches are not available in this build\n');
   app.exit(1);
+  process.exit(1);
 }
 
 // a secure, standard scheme: ES modules, fetch() and the AudioWorklet work
@@ -54,6 +65,8 @@ let closing = false;                 // a close request is with the page
 let closeTimer = 0;
 let hung = false;
 const pending = [];                 // files to open once the page is ready
+const notices = [];                 // messages for the page once it is ready
+const known = new Map();            // file → its time on disk when last opened or saved here
 const allowed = new Set();          // files the user chose: the only ones the page may read or overwrite
 
 // ---- what is kept between runs: the folder of the dialogs, and the song file
@@ -71,17 +84,22 @@ const mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; 
 
 // ---- song files given on the command line: paths (relative to where the
 // program was started) or file:// URIs, as file managers pass them ----
-const SONG_EXT = /\.(mtk|mid|midi)$/i;
+const SONG_EXT = /\.(mtk|mid|midi|rmi)$/i;
+// returns the song files, and messages for what can't be opened
 function songArgs(argv, cwd) {
-  const out = [];
+  const out = [], bad = [];
+  // (run from the repository, the program's folder is one of them: folders are skipped)
   for (const a of argv.slice(1)) {
     if (!a || a.startsWith('-')) continue;
     let p = a;
-    if (/^file:/i.test(a)) { try { p = fileURLToPath(a); } catch { continue; } }
-    if (!SONG_EXT.test(p)) continue;
-    out.push(path.resolve(cwd || process.cwd(), p));
+    if (/^file:/i.test(a)) {
+      try { p = fileURLToPath(a); } catch { bad.push(`${a} is not a file on this computer`); continue; }
+    } else if (/^[a-z][a-z0-9+.-]+:\/\//i.test(a)) { bad.push(`Only files on this computer can be opened (${a.slice(0, 80)})`); continue; }
+    p = path.resolve(cwd || process.cwd(), p);
+    if (SONG_EXT.test(p)) out.push(p);
+    else if (fs.existsSync(p) && !fs.statSync(p).isDirectory()) bad.push(`${path.basename(p)} is not a song (.mtk) or MIDI file`);
   }
-  return out;
+  return { out, bad };
 }
 
 function raise() {
@@ -91,7 +109,12 @@ function raise() {
   win.focus();
 }
 
-function openPaths(list) {
+function notice(text) {
+  if (pageReady && win) win.webContents.send('notice', text); else notices.push(text);
+}
+
+function openPaths({ out: list, bad }) {
+  if (!list.length && bad.length) notice(bad[0]);
   if (list.length) {
     const p = list[0];
     allowed.add(p);
@@ -102,7 +125,7 @@ function openPaths(list) {
 }
 
 app.on('second-instance', (_e, argv, workingDirectory) => openPaths(songArgs(argv, workingDirectory)));
-app.on('open-file', (e, p) => { e.preventDefault(); openPaths([p]); });     // macOS: double-click or drop on the icon
+app.on('open-file', (e, p) => { e.preventDefault(); openPaths({ out: [p], bad: [] }); });     // macOS: double-click or drop on the icon
 
 function serve() {
   protocol.handle(SCHEME, async (req) => {
@@ -131,6 +154,8 @@ const ours = (url) => {
 };
 
 function permissions() {
+  // nothing is downloaded (the page saves through the Save dialog)
+  session.defaultSession.on('will-download', (e) => e.preventDefault());
   // MIDI keyboards (Chromium asks for "midiSysex" too, even without sysex)
   // and writing the clipboard (the SFX tester's Copy); nothing else
   const OK = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']);
@@ -177,6 +202,7 @@ function menu() {
     {
       label: '&View',
       submenu: [
+        // (Ctrl+= and the keypad's + and − also zoom: see keyGuard)
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
@@ -201,7 +227,7 @@ function about() {
     type: 'info', title: 'About MSXTRACK Studio', message: `MSXTRACK Studio ${app.getVersion()}`,
     detail: 'A music tracker for the MSX sound chips (AY-3-8910 PSG and Konami SCC).\n\n'
       + `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}.\n`
-      + 'MP3 export: lamejs 1.2.1, under the GNU LGPL 3.0.\n'
+      + 'MP3 export: lamejs 1.2.1, under the GNU LGPL.\n'
       + 'The licenses are in the "licenses" folder of the program.',
     buttons: ['OK', 'Licenses'],
   }).then((r) => {
@@ -213,14 +239,20 @@ function about() {
 
 // Alt+key combinations (Alt+↑ transposes in the tracker) must not leave the
 // keyboard on the menu bar, as a lone Alt does; nor a tap of Alt while a note
-// key is held (its key-up would go to the menu bar: a stuck note)
-function altGuard(wc) {
+// key is held (its key-up would go to the menu bar: a stuck note). Keys
+// pressed with Alt (Alt+F opens the File menu, which takes their key-up) are
+// not counted as held. Also: Ctrl+= and the keypad's Ctrl++ / Ctrl+− zoom.
+function keyGuard(wc) {
   const down = new Set();
   let combined = false;
   wc.on('before-input-event', (e, input) => {
     const isAlt = input.key === 'Alt' || input.code === 'AltLeft' || input.code === 'AltRight';
+    if (input.type === 'keyDown' && input.control && !input.alt && !input.meta) {
+      const z = input.key === '=' || input.code === 'NumpadAdd' ? 0.5 : input.code === 'NumpadSubtract' ? -0.5 : 0;
+      if (z) { e.preventDefault(); wc.setZoomLevel(Math.max(-8, Math.min(9, wc.getZoomLevel() + z))); return; }
+    }
     if (input.type === 'keyDown') {
-      if (isAlt) { if (!input.isAutoRepeat) combined = down.size > 0; } else { if (input.alt) combined = true; down.add(input.code); }
+      if (isAlt) { if (!input.isAutoRepeat) combined = down.size > 0; } else if (input.alt) combined = true; else down.add(input.code);
     } else if (input.type === 'keyUp') {
       if (isAlt) {
         if (combined || down.size) e.preventDefault();
@@ -237,7 +269,7 @@ function editableMenu(wc) {
     if (!p.isEditable && !p.selectionText) return;
     const f = p.editFlags;
     Menu.buildFromTemplate(p.isEditable ? [
-      { role: 'undo', enabled: f.canUndo }, { role: 'redo', enabled: f.canRedo }, { type: 'separator' },
+      { role: 'undo', enabled: f.canUndo }, { role: 'redo', enabled: f.canRedo, accelerator: IS_MAC ? 'Cmd+Shift+Z' : 'Ctrl+Y' }, { type: 'separator' },
       { role: 'cut', enabled: f.canCut }, { role: 'copy', enabled: f.canCopy }, { role: 'paste', enabled: f.canPaste },
       { type: 'separator' }, { role: 'selectAll', enabled: f.canSelectAll },
     ] : [{ role: 'copy', enabled: f.canCopy }]).popup({ window: win });
@@ -247,6 +279,7 @@ function editableMenu(wc) {
 function crashed(details) {
   pageReady = false;
   closing = false;
+  hung = false;
   if (!win || win.isDestroyed()) return;
   dialog.showMessageBox(win, {
     type: 'error', buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 1,
@@ -292,19 +325,20 @@ function createWindow() {
   wc.on('will-navigate', (e, url) => { if (!ours(url)) e.preventDefault(); });
   wc.on('will-frame-navigate', (e) => { if (!ours(e.url)) e.preventDefault(); });
   wc.on('will-attach-webview', (e) => e.preventDefault());
-  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) pageReady = false; });
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { pageReady = false; hung = false; } });
   wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') crashed(d); });
   wc.on('unresponsive', () => { hung = true; });
   wc.on('responsive', () => { hung = false; });
-  altGuard(wc);
+  keyGuard(wc);
   editableMenu(wc);
   // closing: the page asks to save changes first, then calls close(); a page
   // that has crashed, hangs or does not answer does not keep the window open
   win.on('close', (e) => {
-    if (hung && !allowClose) { e.preventDefault(); allowClose = true; win.destroy(); return; }
     if (allowClose || !pageReady || wc.isCrashed()) return;
     e.preventDefault();
     if (closing) { raise(); return; }       // its question is already up
+    // Chromium found the page hung: ask at once (it could not answer)
+    if (hung) { closing = true; notAnswering(); return; }
     closing = true;
     wc.send('close-request');
     clearTimeout(closeTimer);
@@ -328,7 +362,7 @@ function friendly(err) {
     EPERM: 'no permission to use that file or folder', EISDIR: 'that is a folder, not a file',
     ENOTDIR: 'a part of the path is not a folder', ENAMETOOLONG: 'the file name is too long',
     ENOSPC: 'the disk is full', EROFS: 'the disk is read-only', EBUSY: 'the file is in use',
-    EEXIST: 'the file already exists', EMFILE: 'too many open files',
+    EEXIST: 'the file already exists', EMFILE: 'too many open files', EROFILE: 'the file is read-only',
   }[err.code];
   return text ? `${text[0].toUpperCase()}${text.slice(1)}${where}` : (err.message || String(err));
 }
@@ -337,26 +371,51 @@ async function fileResult(p) {
   const st = await fs.promises.stat(p);
   if (st.isDirectory()) throw Object.assign(new Error('folder'), { code: 'EISDIR', path: p });
   if (st.size > MAX_READ) throw new Error(`${path.basename(p)} is too big (over 64 MB)`);
+  known.set(p, st.mtimeMs);
   return { path: p, name: path.basename(p), data: await fs.promises.readFile(p) };
 }
-// write next to the file, then rename: a failed save leaves the old file whole
-async function writeAtomic(p, data) {
-  const tmp = path.join(path.dirname(p), `.${path.basename(p)}.${process.pid}.tmp`);
-  try {
-    await fs.promises.writeFile(tmp, Buffer.from(data));
-    await fs.promises.rename(tmp, p);
-  } catch (err) {
-    fs.promises.rm(tmp, { force: true }).catch(() => {});
-    if (err.path === tmp) err.path = p;
-    throw err;
+// Write into the file itself (through a symlink to its target, keeping its
+// permissions, owner and hard links, in a folder that is read-only), one save
+// of a file at a time. A read-only file is not replaced. If the write fails
+// part way (a full disk), the old contents are put back.
+const writing = new Map();
+function writeSong(p, data) {
+  const job = (writing.get(p) || Promise.resolve()).catch(() => {}).then(() => writeInPlace(p, Buffer.from(data)));
+  writing.set(p, job);
+  job.finally(() => { if (writing.get(p) === job) writing.delete(p); }).catch(() => {});
+  return job;
+}
+async function writeInPlace(p, buf) {
+  let old = null;
+  try { old = await fs.promises.readFile(p); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  if (old) {
+    const st = await fs.promises.stat(p);
+    if (!(st.mode & 0o222)) throw Object.assign(new Error('read-only'), { code: 'EROFILE', path: p });
+    await fs.promises.access(p, fs.constants.W_OK);
   }
+  const fh = await fs.promises.open(p, old ? 'r+' : 'wx');
+  try {
+    try {
+      await fh.write(buf, 0, buf.length, 0);
+      await fh.truncate(buf.length);
+      await fh.sync();
+    } catch (err) {
+      if (old) await fh.write(old, 0, old.length, 0).then(() => fh.truncate(old.length)).catch(() => {});
+      throw Object.assign(err, { path: p });
+    }
+  } finally { await fh.close(); }
+  if (!old && buf.length === 0) await fs.promises.rm(p, { force: true });
+  known.set(p, mtime(p));
+  // the autosave (localStorage) goes to disk with it
+  session.defaultSession.flushStorageData();
 }
 const setCurrent = (p) => { state.current = p ? { path: p, mtimeMs: mtime(p) } : null; saveState(); };
 
 handle('open-file', async () => {
   const r = await dialog.showOpenDialog(win, {
     defaultPath: startDir(),
-    filters: [{ name: 'Songs and MIDI files', extensions: ['mtk', 'MTK', 'mid', 'midi'] }, { name: 'All files', extensions: ['*'] }],
+    // (GTK's filters tell upper from lower case)
+    filters: [{ name: 'Songs and MIDI files', extensions: ['mtk', 'MTK', 'Mtk', 'mid', 'MID', 'Mid', 'midi', 'MIDI', 'rmi', 'RMI'] }, { name: 'All files', extensions: ['*'] }],
     properties: ['openFile'],
   });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -372,35 +431,51 @@ handle('read-file', async (p) => {
 });
 
 // the Save dialog: the program, not the page, decides the folder and the
-// filter; the page only suggests a file name. A name typed without an
-// extension gets the format's.
+// filter; the page only suggests a file name. A name that does not end in the
+// format's extension gets it ("Mr. Blue" → "Mr. Blue.mtk"). Replacing a file
+// is asked here: the Linux dialogs may not ask, and they never see the
+// extension added afterwards.
+const NAME_JUNK = /[\0-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;   // control and text-direction characters
 async function saveDialog(name, kind, dir = null) {
-  const ext = KINDS[kind] ? kind : 'mtk';
-  let base = path.basename(String(name || `song.${ext}`)).replace(/[\0-\x1f]/g, '') || `song.${ext}`;
-  if (!base.toLowerCase().endsWith(`.${ext}`)) base = `${base.replace(/\.[a-z0-9]{1,4}$/i, '')}.${ext}`;
-  const r = await dialog.showSaveDialog(win, {
-    defaultPath: path.join(dir && fs.existsSync(dir) ? dir : startDir(), base),
-    filters: [{ name: KINDS[ext], extensions: [ext] }],
-    properties: ['showOverwriteConfirmation', 'createDirectory'],
-  });
-  if (r.canceled || !r.filePath) return null;
-  let p = r.filePath;
-  if (!path.extname(p)) p += `.${ext}`;
-  remember(p);
-  return p;
+  const ext = isKind(kind) ? kind : 'mtk';
+  const withExt = (n) => (n.toLowerCase().endsWith(`.${ext}`) ? n : `${n}.${ext}`);
+  let base = path.basename(String(name || '')).replace(NAME_JUNK, '').trim();
+  base = withExt(base.replace(new RegExp(`\\.${ext}$`, 'i'), '') || 'song');
+  for (;;) {
+    const r = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(dir && fs.existsSync(dir) ? dir : startDir(), base),
+      filters: [{ name: KINDS[ext], extensions: [ext] }],
+      properties: ['createDirectory', ...(IS_MAC || process.platform === 'win32' ? ['showOverwriteConfirmation'] : [])],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const p = path.join(path.dirname(r.filePath), withExt(path.basename(r.filePath)));
+    remember(p);
+    const native = (IS_MAC || process.platform === 'win32') && p === r.filePath;   // that dialog asked already
+    if (!native && fs.existsSync(p)) {
+      if (fs.statSync(p).isDirectory()) throw Object.assign(new Error('folder'), { code: 'EISDIR', path: p });
+      const q = await dialog.showMessageBox(win, {
+        type: 'warning', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
+        message: `"${path.basename(p)}" already exists. Replace it?`,
+        detail: `The file in "${path.basename(path.dirname(p)) || path.dirname(p)}" is overwritten with this one.`,
+      });
+      if (q.response !== 0) { dir = path.dirname(p); base = path.basename(p); continue; }   // back to the dialog
+    }
+    return p;
+  }
 }
 
 handle('save-file', async ({ name, data, kind } = {}) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
   const p = await saveDialog(name, kind);
   if (!p) return null;
-  await writeAtomic(p, data);
+  await writeSong(p, data);
   if (kind === 'mtk') { allowed.add(p); setCurrent(p); }
   return p;
 });
 
-// Save into the song's own file. One the user has not picked in this run, or
-// that changed on disk since, goes through the Save dialog (in its folder).
+// Save into the song's own file. One the user has not picked in this run goes
+// through the Save dialog (in its folder); one another program changed since
+// it was opened or saved here is not replaced without asking.
 handle('write-file', async (p, data) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
   if (typeof p !== 'string' || !allowed.has(p)) {
@@ -408,8 +483,20 @@ handle('write-file', async (p, data) => {
     p = await saveDialog(ok ? path.basename(p) : 'song.mtk', 'mtk', ok ? path.dirname(p) : null);
     if (!p) return null;
     allowed.add(p);
+  } else if (known.has(p) && fs.existsSync(p) && Math.abs(mtime(p) - known.get(p)) > 1) {
+    const q = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Replace', 'Save As…', 'Cancel'], defaultId: 2, cancelId: 2,
+      message: `"${path.basename(p)}" was changed by another program since you opened it here.`,
+      detail: 'Replace it with the song in this window, or save the song as another file?',
+    });
+    if (q.response === 2) return null;
+    if (q.response === 1) {
+      p = await saveDialog(path.basename(p), 'mtk', path.dirname(p));
+      if (!p) return null;
+      allowed.add(p);
+    }
   }
-  await writeAtomic(p, data);
+  await writeSong(p, data);
   setCurrent(p);
   return p;
 });
@@ -431,6 +518,7 @@ handle('last-file', async (p, unsaved) => {
   const changed = Math.abs(mtime(p) - c.mtimeMs) > 1;
   const f = await fileResult(p);
   if (!unsaved || !changed) allowed.add(p);
+  if (unsaved && changed) known.set(p, c.mtimeMs);    // a later Save asks before replacing it
   return { ...f, changed };
 });
 
@@ -464,7 +552,16 @@ handle('edit', (cmd) => {
 handle('ready', () => {
   pageReady = true;
   closing = false;
+  while (notices.length) win.webContents.send('notice', notices.shift());
   while (pending.length) win.webContents.send('open-path', ...pending.shift());
+});
+
+// the page's autosave (localStorage) to disk now, at most every 300 ms
+let flushTimer = 0, flushedAt = 0;
+handle('flush', () => {
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => { flushTimer = 0; flushedAt = Date.now(); session.defaultSession.flushStorageData(); },
+    Math.max(100, 300 - (Date.now() - flushedAt)));   // (after the storage write has reached this process)
 });
 
 handle('close-ack', () => { clearTimeout(closeTimer); });

@@ -302,6 +302,147 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   check('a song dropped on the window opens', (await page.title()).startsWith('dropped.mtk'), `${await page.title()} / ${await status(page)}`);
   check('no page errors', errors.length === 0, errors.join(' | '));
 
+  // ---- saving keeps the file what it is; replacing asks ----
+  const cur = path.join(sub, 'dropped.mtk');
+  const edit = (name) => ev((n) => import('./js/core.js').then((m) => { window.msxtrack.app.song.name = n; m.songChanged(); }), name);
+  const saveNow = async () => { await menu(app, 'save'); await page.waitForFunction(() => window.msxtrack.app.saved, null, { timeout: 5000 }).catch(() => {}); };
+  // a symlink stays a symlink (the target gets the song), the mode and hard links stay
+  const real = path.join(sub, 'real.mtk');
+  fs.renameSync(cur, real);
+  fs.symlinkSync(real, cur);
+  fs.chmodSync(real, 0o600);
+  fs.linkSync(real, path.join(sub, 'hard.mtk'));
+  await edit('LINKED');
+  await saveNow();
+  check('Save through a symlink keeps the link and writes its target', fs.lstatSync(cur).isSymbolicLink() && fs.readFileSync(real).includes(Buffer.from('LINKED')));
+  check('... keeps the file mode (0600)', (fs.statSync(real).mode & 0o777) === 0o600, (fs.statSync(real).mode & 0o777).toString(8));
+  check('... and hard links', fs.statSync(real).nlink === 2 && fs.readFileSync(path.join(sub, 'hard.mtk')).includes(Buffer.from('LINKED')));
+  // a read-only file is not replaced
+  fs.chmodSync(real, 0o444);
+  await edit('READONLY');
+  await menu(app, 'save');
+  await page.waitForFunction(() => /Not saved/.test(document.getElementById('status').textContent), null, { timeout: 5000 }).catch(() => {});
+  check('a read-only file is not replaced', !fs.readFileSync(real).includes(Buffer.from('READONLY')) && /read-only/.test(await status(page)), await status(page));
+  fs.chmodSync(real, 0o644);
+  await saveNow();
+  // two saves at once: both fine
+  await edit('TWICE');
+  await Promise.all([menu(app, 'save'), menu(app, 'save')]);
+  await page.waitForTimeout(800);
+  check('two saves at once do not fail', !/Not saved/.test(await status(page)) && fs.readFileSync(real).includes(Buffer.from('TWICE')), await status(page));
+  // changed by another program while open here: Save asks (Cancel keeps it)
+  fs.utimesSync(real, new Date(), new Date(Date.now() + 120000));
+  await edit('MINE');
+  await stub(app, 'showMessageBox', { response: 2 });
+  await menu(app, 'save');
+  await page.waitForTimeout(800);
+  check('a file changed by another program is not replaced without asking', (await calls(app, 'showMessageBox')) === 1 && !fs.readFileSync(real).includes(Buffer.from('MINE')));
+  await stub(app, 'showMessageBox', { response: 0 });               // Replace
+  await saveNow();
+  check('... Replace writes it', fs.readFileSync(real).includes(Buffer.from('MINE')));
+
+  // Save As over an existing file asks first (also when the extension was added)
+  const exists = path.join(sub, 'taken.mtk');
+  fs.writeFileSync(exists, 'KEEP');
+  await app.evaluate(({ dialog }, [a, b]) => {
+    globalThis.saves = [];
+    const answers = [{ canceled: false, filePath: a }, { canceled: true }];
+    dialog.showSaveDialog = async (_w, o) => { globalThis.saves.push(o.defaultPath); return answers.shift() || { canceled: true }; };
+  }, [path.join(sub, 'taken'), null]);
+  await stub(app, 'showMessageBox', { response: 1 });               // Cancel: back to the dialog
+  await menu(app, 'saveAs');
+  await page.waitForTimeout(800);
+  check('Save As "taken" over taken.mtk asks, and Cancel writes nothing', fs.readFileSync(exists, 'utf8') === 'KEEP' && (await calls(app, 'showMessageBox')) === 1
+    && (await app.evaluate(() => globalThis.saves.length)) === 2, JSON.stringify(await app.evaluate(() => globalThis.saves)));
+  // a name with a dot gets the extension
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(sub, 'Mr. Blue') });
+  await menu(app, 'saveAs');
+  await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('Mr. Blue.mtk'), null, { timeout: 5000 }).catch(() => {});
+  check('"Mr. Blue" is saved as Mr. Blue.mtk', fs.existsSync(path.join(sub, 'Mr. Blue.mtk')));
+  // a long name (the old temporary file name was too long for it)
+  const long = path.join(sub, `${'x'.repeat(250)}.mtk`);
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: long });
+  await menu(app, 'saveAs');
+  await page.waitForTimeout(800);
+  check('a 254-character name can be saved', fs.existsSync(long), await status(page));
+  // the page can't pick a filter by naming an Object property
+  await stub(app, 'showSaveDialog', { canceled: true });
+  await ev(() => window.msxdesk.saveFile({ name: 'evil', data: new Uint8Array(3), kind: 'toString' }).catch(() => {}));
+  const flt = await app.evaluate(() => globalThis.dialogArgs);
+  await app.evaluate(({ dialog }) => { const f = dialog.showSaveDialog; dialog.showSaveDialog = async (w, o) => { globalThis.lastSave = o; return f(w, o); }; });
+  await ev(() => window.msxdesk.saveFile({ name: 'evil', data: new Uint8Array(3), kind: 'toString' }).catch(() => {}));
+  const lastSave = await app.evaluate(() => globalThis.lastSave);
+  check('kind "toString" falls back to .mtk', lastSave?.defaultPath.endsWith('evil.mtk') && lastSave.filters[0].extensions[0] === 'mtk', JSON.stringify(lastSave?.filters ?? flt));
+
+  // a song opened from outside while the Save dialog is up waits for it, and
+  // the saved file keeps the song that was saved
+  await page.click('#btn-new');
+  await page.waitForTimeout(300);
+  await edit('SAVED SONG');
+  await app.evaluate(({ dialog }) => { dialog.showSaveDialog = () => new Promise((r) => { globalThis.saveAnswer = r; }); });
+  await menu(app, 'save');
+  await page.waitForTimeout(300);
+  fs.copyFileSync(demo, path.join(sub, 'other.mtk'));
+  await second(path.join(sub, 'other.mtk'), sub);
+  await page.waitForTimeout(600);
+  check('a song from outside waits for the Save dialog', (await ev(() => window.msxtrack.app.song.name)) === 'SAVED SONG');
+  const target = path.join(sub, 'saved song.mtk');
+  await app.evaluate((_e, f) => globalThis.saveAnswer({ canceled: false, filePath: f }), target);
+  await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('other.mtk'), null, { timeout: 8000 }).catch(() => {});
+  check('... then opens, and the saved file has the saved song', fs.existsSync(target) && fs.readFileSync(target).includes(Buffer.from('SAVED SONG'))
+    && (await page.title()).startsWith('other.mtk'), await page.title());
+
+  // a file handed over while a question is up opens after it
+  await holdBoxes(app);
+  await ev(() => import('./js/core.js').then((m) => { m.ask('Hold on?'); }));
+  await page.waitForTimeout(300);
+  await second(path.join(sub, 'relative.mtk'), sub);
+  await page.waitForTimeout(600);
+  await answer(app, 1);
+  await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('relative.mtk'), null, { timeout: 8000 }).catch(() => {});
+  check('a file handed over during a question opens after it', (await page.title()).startsWith('relative.mtk'), await page.title());
+  // a file that is not a song: a message, not silence
+  fs.writeFileSync(path.join(sub, 'notes.txt'), 'hello');
+  await second('notes.txt', sub);
+  await page.waitForFunction(() => /not a song/.test(document.getElementById('status').textContent), null, { timeout: 5000 }).catch(() => {});
+  check('a file that is not a song gets a message', /not a song/.test(await status(page)), await status(page));
+  // .rmi (RIFF MIDI) files are taken too
+  const midiData = await ev(() => import('./js/midifile.js').then((m) => Array.from(m.songToMidi(window.msxtrack.app.song))).catch(() => []));
+  if (midiData.length) {
+    const mid = Buffer.from(midiData);
+    const riff = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('RMIDdata'), Buffer.alloc(4), mid]);
+    riff.writeUInt32LE(riff.length - 8, 4); riff.writeUInt32LE(mid.length, 16);
+    fs.writeFileSync(path.join(sub, 'song.rmi'), riff);
+    await second(path.join(sub, 'song.rmi'), sub);
+    await page.waitForTimeout(1500);
+    check('an .rmi file from outside opens the MIDI import', await ev(() => !!document.querySelector('dialog[open]')), await status(page));
+    await page.keyboard.press('Escape');
+  }
+
+  // keys: Ctrl+= and the keypad zoom; Ctrl+Z undoes a dropdown change
+  const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel());
+  const z0 = await zoom();
+  await app.evaluate(({ BrowserWindow }) => { const wc = BrowserWindow.getAllWindows()[0].webContents; wc.sendInputEvent({ type: 'keyDown', keyCode: '=', modifiers: ['control'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: '=', modifiers: ['control'] }); });
+  await page.waitForTimeout(300);
+  const z1 = await zoom();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(0));
+  check('Ctrl+= zooms in', z1 > z0, `${z0} → ${z1}`);
+  const shape = await ev(() => document.getElementById('ins-shape').value);
+  await page.focus('#ins-shape');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(200);
+  const changed = await ev(() => document.getElementById('ins-shape').value);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  check('Ctrl+Z in a dropdown undoes its change', changed !== shape && (await ev(() => document.getElementById('ins-shape').value)) === shape, `${shape} → ${changed} → ${await ev(() => document.getElementById('ins-shape').value)}`);
+  // Edit → Copy copies text selected on the page
+  await ev(() => { document.activeElement?.blur(); const el = document.getElementById('song-info'); el.textContent ||= 'song info'; window.getSelection().selectAllChildren(el); });
+  await app.evaluate(({ clipboard }) => clipboard.writeText('BEFORE'));
+  await menu(app, 'copy');
+  await page.waitForTimeout(400);
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+  check('Edit → Copy copies text selected on the page', copied !== 'BEFORE' && copied.length > 0, copied.slice(0, 40));
+
   // the window stays on its own address (not a look-alike such as
   // msxtrack://studio.evil). Last: Playwright keeps waiting for the blocked
   // navigation, so this asks the main process.

@@ -397,6 +397,7 @@ export function saveNow() {
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved, path: app.filePath || null }));
+    window.msxdesk?.flush?.();                 // the desktop app writes it to disk now (a crash or power cut keeps it)
   } catch { /* storage unavailable: nothing to do */ }
 }
 

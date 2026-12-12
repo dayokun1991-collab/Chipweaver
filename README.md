@@ -396,10 +396,13 @@ The Studio also runs as a desktop program for Windows, macOS and Linux:
 the same page in an [Electron](https://www.electronjs.org/) window, with
 
 * native **Open**, **Save**, **Save As** and **Export** dialogs; Save
-  (Ctrl+S) writes back into the song's own file (a name typed without an
-  extension gets one), and the window title shows the file with a • while
-  it has unsaved changes. A save writes a new file and then replaces the
-  old one, so a failed save leaves the old file whole.
+  (Ctrl+S) writes back into the song's own file (a name that doesn't end
+  in `.mtk` gets it), and the window title shows the file with a • while
+  it has unsaved changes. The program asks before replacing an existing
+  file, and before Save replaces a file another program changed meanwhile.
+  It writes into the file itself, so symlinks, hard links, permissions and
+  read-only files are respected; if a save fails part way, the old
+  contents are put back.
 * a **File / Edit / View / Help** menu; Edit works on text fields and on
   the tracker's and piano roll's notes, and a right-click in a text field
   shows Cut / Copy / Paste. Help → About shows the versions and opens the
@@ -407,9 +410,10 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
 * "Save the changes?" when you close the window or open another song with
   unsaved changes; **Don't Save** really throws them away, including the
   autosave
-* `.mtk` files opening in it from the file manager, from the command line
-  (paths or `file://` URIs) or by dropping them on the window. There is one
-  window: a second launch hands its file to the running one.
+* `.mtk`, MIDI and `.rmi` files opening in it from the file manager, from
+  the command line (paths or `file://` URIs) or by dropping them on the
+  window. There is one window: a second launch hands its file to the
+  running one (after any question or Save dialog that is up).
 * after a restart, the song file you had open; if it changed on disk while
   the program was closed, it opens as it is now (with unsaved changes kept,
   Save then asks before replacing the newer file)
@@ -422,7 +426,9 @@ outside. It loads only its own files (Content-Security-Policy), cannot
 leave its own address, and gets only the MIDI and clipboard-write
 permissions. Packaged builds have the Electron fuses set (no
 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, the app only from its
-`app.asar`) and refuse `--remote-debugging-port`. There is no spell checker,
+`app.asar`) and refuse the debugging switches (`--remote-debugging-port`,
+`--js-flags` and the like, also spelled with one dash). Electron checks the
+`app.asar` integrity only on Windows and macOS, not on Linux. There is no spell checker,
 so the program makes no network requests of its own.
 
 ```sh
