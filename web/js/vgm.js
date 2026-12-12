@@ -17,32 +17,33 @@ const MAX_FRAMES = 60 * 60 * 90;               // an hour and a half: a 45-minut
 // to the same groove position, so the VGM repeats exactly what the MSX plays.
 export function playFrames(songData) {
   const e = new Engine(songData.slice());
-  const wrapAt = [], wrapKey = [];
-  let pending = false;
-  // the player picks the next position while it reads the last row: the
-  // wrap is when the row after that starts
+  // every row start: its position, row and timing state (groove step,
+  // speed). When the song wraps to a spot it has played before in the same
+  // state, it goes on exactly as from there: that is the loop. Usually the
+  // first time it wraps; with a groove that does not fit, a few passes later.
+  const seen = new Map();
+  let pending = false, wrapped = false, wrapKey = '';
+  const frames = [];
   const setOrd = e.setOrd.bind(e), processRow = e.processRow.bind(e);
   e.setOrd = (pos) => {
     if (e.playing === 1 && (pos >= e.data[S_LEN] || pos <= e.ordpos)) pending = true;
     setOrd(pos);
   };
-  let wrapped = false;
   e.processRow = () => {
-    if (pending) { pending = false; wrapped = true; }
+    const key = `${e.ordpos}:${e.row}:${e.grvPos}:${e.grvOff}:${e.speed}`;
+    if (pending) { pending = false; wrapped = true; wrapKey = key; } else if (!seen.has(key)) seen.set(key, frames.length);
     processRow();
   };
   e.playStart(1, 0, 0);
   const scc = new Song(songData).usesScc();
-  const frames = [];
-  let end = -1;
+  let loopStart = -1, passes = 0;
   while (frames.length < MAX_FRAMES) {
     wrapped = false;
     const trig = e.frame();
     if (wrapped) {
-      const key = `${e.grvPos}:${e.grvOff}:${e.speed}`;
-      // back where the first pass of the loop started (or 8 passes: give up)
-      if (wrapAt.length && (key === wrapKey[0] || wrapAt.length > 8)) { end = frames.length; break; }
-      wrapAt.push(frames.length); wrapKey.push(key);
+      if (seen.has(wrapKey)) { loopStart = seen.get(wrapKey); break; }
+      if (++passes > 8) break;                 // never the same: no loop point
+      seen.set(wrapKey, frames.length);
     }
     const f = { regs: Uint8Array.from(e.reg.slice(0, 14)), r13: !!trig, burst: e.burst };
     if (scc) {                                  // SCC: 4 waveforms (128 bytes), then 9880h-988Fh
@@ -53,8 +54,8 @@ export function playFrames(songData) {
     if (e.burst) f.regs[8 + e.burst.ch] = e.burst.pre;    // the samples follow in the frame
     frames.push(f);
   }
-  // a song too long to play twice here: it all plays once, no loop
-  return { frames, loopStart: end >= 0 ? wrapAt[0] : -1 };
+  // (a song too long to play to its loop here: it all plays once, no loop)
+  return { frames, loopStart };
 }
 
 function gd3(tags) {

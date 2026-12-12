@@ -312,8 +312,9 @@ export function trackerKey(e, held, setIns) {
     case 'Delete': clearField(); return true;
     case 'Backspace': shiftTrack(-1); return true;
     case 'Insert': shiftTrack(1); return true;
-    case '-': setStep(app.step - 1); return true;
-    case '=': case '+': setStep(app.step + 1); return true;
+    // (with Ctrl: the zoom of the window, not the step)
+    case '-': if (mod) return false; setStep(app.step - 1); return true;
+    case '=': case '+': if (mod) return false; setStep(app.step + 1); return true;
   }
   if (mod || e.altKey) return false;
   if (app.col === 0) {

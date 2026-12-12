@@ -1,6 +1,6 @@
 // Playlist: the song's order list as pattern blocks on a timeline.
 import { ORDMAX } from '../mtk.js';
-import { app, $, hex, edit, registerView, renderAll, patColor, showStatus, voiceCount } from '../core.js';
+import { app, $, hex, edit, registerView, renderAll, patColor, showStatus, voiceCount, sharpCanvas } from '../core.js';
 
 const BW = 64;                       // block width in pixels
 const lane = $('pl-lane'), ruler = $('pl-ruler'), head = $('pl-head'), scroller = $('pl-scroll');
@@ -19,7 +19,7 @@ function render() {
   let h = '';
   for (let i = 0; i < s.length; i++) {
     const p = s.order(i);
-    h += `<div class="pl-block${i === app.ord ? ' sel' : ''}${p === app.pat ? ' edit' : ''}" data-i="${i}" tabindex="0" role="button" aria-label="Position ${hex(i)}: pattern ${hex(p)}" style="left:${i * BW}px;--c:${patColor(p)}" title="Position ${hex(i)}: pattern ${hex(p)} (Enter edits it, Delete removes it)"><span>Pat ${hex(p)}</span><canvas width="${BW - 6}" height="30"></canvas></div>`;
+    h += `<div class="pl-block${i === app.ord ? ' sel' : ''}${p === app.pat ? ' edit' : ''}" data-i="${i}" tabindex="0" role="button" aria-label="Position ${hex(i)}: pattern ${hex(p)}" style="left:${i * BW}px;--c:${patColor(p)}" title="Position ${hex(i)}: pattern ${hex(p)} (Enter edits it, Delete removes it)"><span>Pat ${hex(p)}</span><canvas></canvas></div>`;
   }
   for (let i = s.length; i < n; i++) h += `<div class="pl-empty" data-i="${i}" style="left:${i * BW}px" title="Click to add pattern ${hex(app.pat)} here"></div>`;
   lane.innerHTML = h;
@@ -29,7 +29,8 @@ function render() {
 
 // a tiny picture of the pattern's notes, like FL's playlist clips
 function drawPreview(cv, p) {
-  const s = app.song, ctx = cv.getContext('2d'), w = cv.width, h = cv.height, len = s.patlen;
+  const w = cv.clientWidth || BW - 8, h = 30;
+  const s = app.song, ctx = sharpCanvas(cv, w, h), len = s.patlen;
   ctx.clearRect(0, 0, w, h);
   for (let v = 0; v < voiceCount(); v++) {
     ctx.fillStyle = v < 3 ? 'rgba(255,255,255,.85)' : 'rgba(150,225,255,.85)';

@@ -141,7 +141,7 @@ $('pat-list').addEventListener('click', (e) => {
 
 document.querySelector('.songs-list').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
-  if (!b || !confirmDiscard()) return;
+  if (!b || !await confirmDiscard()) return;
   try { loadSong(await fetchSong(b.dataset.song), `${b.textContent} loaded`); } catch (err) { showStatus(err.message); }
 });
 

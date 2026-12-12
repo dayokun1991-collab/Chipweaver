@@ -13,7 +13,9 @@
     "start": "electron .",
     "test": "node test.cjs",
     "dist": "node copy-web.cjs && electron-builder --publish never",
-    "dist:dir": "node copy-web.cjs && electron-builder --dir --publish never"
+    "dist:dir": "node copy-web.cjs && electron-builder --dir --publish never",
+    "dist:test": "node copy-web.cjs && electron-builder --dir --publish never -c.directories.output=dist-test -c.electronFuses.enableNodeCliInspectArguments=true -c.extraMetadata.testBuild=true",
+    "check:release": "node check-release.cjs"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -36,6 +38,7 @@
         "ext": "mtk",
         "name": "MSXTRACK song",
         "description": "MSXTRACK song",
+        "mimeType": "application/x-msxtrack",
         "role": "Editor"
       }
     ],
@@ -60,7 +63,36 @@
         "AppImage",
         "dir"
       ],
-      "category": "AudioVideo"
+      "category": "AudioVideo;Audio;Music",
+      "executableName": "msxtrack-studio",
+      "artifactName": "${name}-${version}-${arch}.${ext}",
+      "syncDesktopName": true,
+      "extraFiles": [
+        {
+          "from": "linux/msxtrack-studio.sh",
+          "to": "msxtrack-studio.sh"
+        }
+      ]
+    },
+    "extraResources": [
+      {
+        "from": "licenses",
+        "to": "licenses"
+      }
+    ],
+    "publish": null,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "appImage": {
+      "executableArgs": []
     }
-  }
+  },
+  "desktopName": "msxtrack-studio.desktop"
 }

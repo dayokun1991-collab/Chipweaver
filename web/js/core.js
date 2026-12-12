@@ -250,6 +250,9 @@ export function loadSong(song, label, rack = null, opts = {}) {
   app.pat = song.order(0);
   app.saved = true;
   app.filePath = opts.path || null;          // desktop: the .MTK file it came from (Save writes there)
+  // the song as in its file (for "Don't Save"); none for a song not from a file
+  app.cleanMTK = 'clean' in opts ? opts.clean : (opts.path ? song.toMTK({ sounds: true }) : null);
+  window.msxdesk?.setCurrent(app.filePath).catch(() => {});
   app.rack = rack || deriveRack(song);
   // the SCC voices are shown for a song that has SCC notes or sounds; scc:
   // keep them on (a restored song), with starting sounds if it has none
@@ -266,7 +269,7 @@ export function loadSong(song, label, rack = null, opts = {}) {
 
 // the window title: the song (or its file), with a • while it has unsaved changes
 export function updateTitle() {
-  const file = app.filePath ? app.filePath.split(/[\\/]/).pop() : '';
+  const file = fileName(app.filePath);
   const name = file || app.song.name.trim() || 'Untitled';
   document.title = `${app.saved ? '' : '• '}${name} – MSXTRACK Studio`;
 }
@@ -277,8 +280,59 @@ export async function fetchSong(name) {
   return Song.fromMTK(await r.arrayBuffer());
 }
 
-export function confirmDiscard() {
-  return app.saved || window.confirm('The current song has changes that are not saved as .MTK. Throw them away?');
+// before a song is replaced: unsaved changes? In a browser: throw them away?
+// On the desktop: Save, Don't Save or Cancel (app.saver saves). Resolves to
+// true when the song may go.
+export async function confirmDiscard() {
+  commitField();
+  if (app.saved) return true;
+  const desk = window.msxdesk;
+  if (!desk) return window.confirm('The current song has changes that are not saved as .MTK. Throw them away?');
+  if (app.asking) return false;              // a question is already up
+  app.asking = true;
+  try {
+    const r = await desk.askSave(songLabel());
+    if (r === 'cancel') return false;
+    if (r === 'save') return !!(await app.saver?.());
+    return true;
+  } finally { app.asking = false; }
+}
+
+// a yes/no question (the desktop app's own dialog, which does not block the page)
+// (closing the window waits until it is answered)
+export async function ask(message, ok = 'OK') {
+  if (!window.msxdesk) return window.confirm(message);
+  if (app.asking) return false;
+  app.asking = true;
+  try { return await window.msxdesk.confirm(message, ok); } finally { app.asking = false; }
+}
+
+// a value typed into a field counts before a save or a close: the field's
+// change event applies it
+export function commitField() {
+  const el = document.activeElement;
+  if (!el || !['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) return;
+  el.blur();
+  el.focus({ preventScroll: true });
+}
+
+// a canvas drawn sharp at the screen's pixel density (zoom, HiDPI): returns
+// its context, drawing in w × h CSS pixels. size: also set its CSS size.
+export function sharpCanvas(cv, w, h, size = false) {
+  const dpr = window.devicePixelRatio || 1, pw = Math.max(1, Math.round(w * dpr)), ph = Math.max(1, Math.round(h * dpr));
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  if (size) { cv.style.width = `${w}px`; cv.style.height = `${h}px`; }
+  const g = cv.getContext('2d');
+  g.setTransform(pw / w, 0, 0, ph / h, 0, 0);
+  return g;
+}
+
+// the file name in a path (on Linux and macOS a "\\" belongs to the name)
+export function fileName(p) {
+  return p ? p.split(window.msxdesk?.platform === 'win32' ? /[\\/]/ : /\//).pop() : '';
+}
+export function songLabel() {
+  return fileName(app.filePath) || app.song.name.trim() || 'the song';
 }
 
 // The instrument each row of a voice plays: the last instrument number
@@ -337,12 +391,27 @@ export function autosave() {
 // keep the song in the browser now (also when the page closes)
 export function saveNow() {
   clearTimeout(saveTimer);
+  if (app.noAutosave) return;
   try {
     const b = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });   // SCC off: starting sounds go, your own stay
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved, path: app.filePath || null }));
   } catch { /* storage unavailable: nothing to do */ }
+}
+
+// "Don't Save": the autosave goes back to the song as last saved (or opened),
+// or is cleared for a song never saved, and keeps so until the window closes
+export function discardAutosave() {
+  clearTimeout(saveTimer);
+  app.noAutosave = true;
+  try {
+    if (app.cleanMTK) {
+      let s = '';
+      for (let i = 0; i < app.cleanMTK.length; i += 8192) s += String.fromCharCode(...app.cleanMTK.subarray(i, i + 8192));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: true, path: app.filePath || null }));
+    } else localStorage.removeItem(STORE_KEY);
+  } catch { /* storage unavailable */ }
 }
 
 export function restoreSong() {
@@ -360,7 +429,7 @@ export function restoreSong() {
 export function saveUI() {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc, hz: app.hz,
+      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc, hz: app.hz, volume: audio.volume,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -370,13 +439,13 @@ export function restoreUI() {
 }
 
 let statusTimer = 0;
-export function showStatus(text) {
+export function showStatus(text, ms = 2600) {
   const el = $('status');
   el.textContent = text;
   el.title = text;                     // all of it, when the bar is too narrow
   el.classList.add('show');
   clearTimeout(statusTimer);
-  statusTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  statusTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // a field shows the song's value, except while it is being typed in

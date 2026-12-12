@@ -65,8 +65,10 @@ async function connect() {
   if (!navigator.requestMIDIAccess) { showStatus('This browser has no Web MIDI (try Chrome or Edge)'); return; }
   try {
     access = access || await navigator.requestMIDIAccess();
-  } catch {
-    showStatus('MIDI access was not allowed');
+  } catch (err) {
+    showStatus(err?.name === 'NotAllowedError' || err?.name === 'SecurityError'
+      ? 'MIDI access was not allowed'
+      : `MIDI is not available on this computer${err?.message ? ` (${err.message})` : ''}`, 6000);
     return;
   }
   const hook = () => {

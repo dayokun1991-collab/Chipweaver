@@ -3,7 +3,7 @@ import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_S
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
-  isSccIns, insLabel, esc,
+  isSccIns, insLabel, esc, sharpCanvas,
 } from '../core.js';
 import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
@@ -96,7 +96,7 @@ function renderWave() {
 function drawWave() {
   const cv = $('wave-canvas');
   if (!cv.getContext) return;
-  const g = cv.getContext('2d'), W = cv.width, H = cv.height, v = app.song.getWave(app.wave);
+  const W = 512, H = 128, g = sharpCanvas(cv, W, H, true), v = app.song.getWave(app.wave);
   g.clearRect(0, 0, W, H);
   g.strokeStyle = 'rgba(255,255,255,.15)';
   g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
@@ -246,7 +246,7 @@ function renderSample() {
 function drawSample(k) {
   const cv = $('smp-wave');
   if (!k || !cv.getContext) return;
-  const g = cv.getContext('2d'), w = cv.width, h = cv.height;
+  const w = 480, h = 56, g = sharpCanvas(cv, w, h, true);
   g.clearRect(0, 0, w, h);
   const v = app.song.getSample(k);
   g.strokeStyle = insColor(app.ins);

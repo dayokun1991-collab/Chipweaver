@@ -11,6 +11,7 @@ import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
   loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal, updateTitle,
+  commitField, fileName, songLabel, discardAutosave,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -161,6 +162,7 @@ document.addEventListener('keydown', (e) => {
 
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); undoRedo(e.shiftKey); return; }
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); undoRedo(true); return; }
+  if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); return; }   // not the whole page's text
   if (k === 'Escape') { stop(); return; }
   if (k === ' ' && !mod) { e.preventDefault(); togglePlay(); return; }
   if (!mod && !e.altKey) {
@@ -201,10 +203,10 @@ $('oct-up').onclick = () => setOctave(app.octave + 1);
 $('btn-undo').onclick = () => undoRedo(false);
 $('btn-redo').onclick = () => undoRedo(true);
 $('hz').onchange = (e) => { app.hz = +e.target.value; audio.send({ type: 'hz', hz: app.hz }); saveUI(); renderAll(); };
-$('volume').oninput = (e) => { audio.volume = e.target.value / 100; audio.send({ type: 'volume', volume: audio.volume }); renderAll(); };
+$('volume').oninput = (e) => { audio.volume = e.target.value / 100; audio.send({ type: 'volume', volume: audio.volume }); saveUI(); renderAll(); };
 
 $('btn-new').onclick = async () => {
-  if (!confirmDiscard()) return;
+  if (!await confirmDiscard()) return;
   try { loadSong(await fetchSong('new.mtk'), 'New song'); } catch (err) { showStatus(err.message); }
 };
 // the desktop app (desktop/preload.cjs) gives native file dialogs; in a
@@ -214,16 +216,27 @@ const desk = window.msxdesk;
 // a song file (.mtk) or a MIDI file to import; path: where it is on disk (desktop)
 function openBytes(buf, name, path = null) {
   try {
-    const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
-    if (String.fromCharCode(...head) === 'MThd') openMidiImport(buf, name);
+    let b = new Uint8Array(buf);
+    const tag = (o) => String.fromCharCode(...b.subarray(o, o + 4));
+    if (tag(0) === 'RIFF' && tag(8) === 'RMID') {       // a RIFF MIDI file: the MIDI file is its "data" chunk
+      for (let o = 12; o + 8 <= b.length;) {
+        const len = (b[o + 4] | (b[o + 5] << 8) | (b[o + 6] << 16) | (b[o + 7] << 24)) >>> 0;
+        if (tag(o) === 'data') { buf = buf.slice(o + 8, o + 8 + len); b = new Uint8Array(buf); break; }
+        o += 8 + len + (len & 1);
+      }
+    }
+    if (tag(0) === 'MThd') openMidiImport(buf, name);
+    else if (/\.(mid|midi|rmi)$/i.test(name)) showStatus(`${name} is not a MIDI file, or it is damaged`, 8000);
     else loadSong(Song.fromMTK(buf), `Opened ${name}`, null, { path });
-  } catch (err) { showStatus(err.message); }
+  } catch (err) { showStatus(`Could not open ${name}: ${err.message}`, 8000); }
 }
 async function openDialog() {
-  if (!confirmDiscard()) return;
+  if (!await confirmDiscard()) return;
   if (!desk) { $('file-open').click(); return; }
-  const f = await desk.openFile();
-  if (f) openBytes(f.data, f.name, f.path);
+  try {
+    const f = await desk.openFile();
+    if (f) openBytes(f.data, f.name, f.path);
+  } catch (err) { showStatus(`Not opened: ${err.message}`, 8000); }
 }
 $('btn-open').onclick = openDialog;
 $('file-open').onchange = async (e) => {
@@ -233,20 +246,32 @@ $('file-open').onchange = async (e) => {
   openBytes(await f.arrayBuffer(), f.name);
 };
 
+// a song file or MIDI file dropped on the window opens like Open…
+document.addEventListener('dragover', (e) => {
+  if (e.defaultPrevented || !e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+document.addEventListener('drop', async (e) => {
+  const f = e.dataTransfer?.files?.[0];
+  if (e.defaultPrevented || !f) return;
+  e.preventDefault();
+  if (!/\.(mtk|mid|midi|rmi)$/i.test(f.name)) { showStatus('Drop a .mtk song or a MIDI file here to open it', 6000); return; }
+  if (!await confirmDiscard()) return;
+  try {
+    if (desk) { const r = await desk.openDropped(f); openBytes(r.data, r.name, /\.mtk$/i.test(r.name) ? r.path : null); }
+    else openBytes(await f.arrayBuffer(), f.name);
+  } catch (err) { showStatus(`Could not open ${f.name}: ${err.message}`, 8000); }
+});
+
 function fileBase() {
   return (app.song.name || 'song').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'song';
 }
 
 // hand a file to the user: a Save dialog on the desktop (resolves to the path,
 // or null when cancelled), a download in a browser
-const FILTERS = {
-  mtk: 'MSXTRACK song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
-};
 async function download(blob, name) {
-  if (desk) {
-    const ext = name.split('.').pop();
-    return desk.saveFile({ name, data: new Uint8Array(await blob.arrayBuffer()), filter: { name: FILTERS[ext] || ext, extensions: [ext] } });
-  }
+  if (desk) return desk.saveFile({ name, data: new Uint8Array(await blob.arrayBuffer()), kind: name.split('.').pop().toLowerCase() });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -258,20 +283,22 @@ async function download(blob, name) {
 
 // Save: on the desktop, back into the file it came from (Save As asks where)
 async function saveMTK(as = false) {
+  commitField();                             // a value still being typed counts
   const data = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });
   let where;
   try {
     if (desk && app.filePath && !as) where = await desk.writeFile(app.filePath, data);
-    else where = await download(new Blob([data], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
-  } catch (err) { showStatus(`Not saved: ${err.message}`); return false; }
+    else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? fileName(app.filePath) : `${fileBase()}.mtk`);
+  } catch (err) { showStatus(`Not saved: ${err.message}`, 8000); return false; }
   if (!where) return false;                  // cancelled
-  if (desk) app.filePath = where;
+  if (desk) { app.filePath = where; app.cleanMTK = data; }
   app.saved = true;
   saveNow();
   updateTitle();
-  showStatus(desk ? `Saved ${where.split(/[\\/]/).pop()} – it also loads on a real MSX` : 'Saved as .MTK – it also loads on a real MSX');
+  showStatus(desk ? `Saved ${fileName(where)} – it also loads on a real MSX` : 'Saved as .MTK – it also loads on a real MSX');
   return true;
 }
+app.saver = () => saveMTK();
 $('btn-save').onclick = () => saveMTK();
 
 const dlgExport = $('dlg-export');
@@ -294,20 +321,20 @@ $('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress
 
 async function exportMidi() {
   const mid = songToMidi(app.song, { hz: app.hz });
-  if (!await download(new Blob([mid], { type: 'audio/midi' }), `${fileBase()}.mid`)) return;
+  if (!await download(new Blob([mid], { type: 'audio/midi' }), `${fileBase()}.mid`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   $('exp-msg').textContent = `Done: ${(mid.length / 1024).toFixed(1)} KB.`;
 }
 
 async function exportVgm() {
   const { vgm, seconds, loopSeconds } = makeVgm(app.song.data, { hz: app.hz, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
-  if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) return;
+  if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.`;
 }
 
 async function exportRom() {
   const { rom, patterns, size } = makeRom(await loadTemplate(), app.song);
-  if (!await download(new Blob([rom], { type: 'application/octet-stream' }), `${fileBase()}.rom`)) return;
+  if (!await download(new Blob([rom], { type: 'application/octet-stream' }), `${fileBase()}.rom`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   $('exp-msg').textContent = `Done: a ${size / 1024}KB cartridge with ${patterns} pattern${patterns > 1 ? 's' : ''}.`;
 }
 $('exp-go').addEventListener('click', async (e) => {
@@ -353,35 +380,69 @@ $('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.ma
 
 window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
 
+// a change of zoom or screen density: draw the canvases again, sharp
+(function watchDensity() {
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => { renderAll(); watchDensity(); }, { once: true });
+}());
+
 // ---- the desktop app's menu, files opened from outside, and closing ----
 if (desk) {
   document.documentElement.classList.add('desktop');
+  // Edit menu: a text field's own command; else the tracker's or the piano
+  // roll's (as with their Ctrl keys)
+  const editCmd = (cmd) => {
+    const el = document.activeElement;
+    if (isTyping(el)) { desk.edit(cmd); return; }
+    if (document.querySelector('dialog[open]')) return;
+    if (cmd === 'undo' || cmd === 'redo') { undoRedo(cmd === 'redo'); return; }
+    const key = { cut: 'x', copy: 'c', paste: 'v', selectAll: 'a' }[cmd];
+    (el && el !== document.body ? el : document).dispatchEvent(new KeyboardEvent('keydown', {
+      key, code: `Key${key.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+  };
   const MENU = {
     new: () => $('btn-new').click(),
     open: openDialog,
     save: () => saveMTK(),
     saveAs: () => saveMTK(true),
     export: () => $('btn-export').click(),
-    // in a text field: the field's own undo
-    undo: () => (isTyping(document.activeElement) ? document.execCommand('undo') : undoRedo(false)),
-    redo: () => (isTyping(document.activeElement) ? document.execCommand('redo') : undoRedo(true)),
     help: () => $('btn-help').click(),
+    undo: () => editCmd('undo'),
+    redo: () => editCmd('redo'),
+    cut: () => editCmd('cut'),
+    copy: () => editCmd('copy'),
+    paste: () => editCmd('paste'),
+    selectAll: () => editCmd('selectAll'),
   };
-  desk.onMenu((cmd) => MENU[cmd]?.());
-  // a song double-clicked in the file manager, or dropped on the app's icon
-  desk.onOpenPath(async (path) => {
-    if (!confirmDiscard()) return;
-    try { const f = await desk.readFile(path); openBytes(f.data, f.name, f.path); } catch (err) { showStatus(err.message); }
+  // with one of the page's dialogs open, only editing and saving go on
+  const IN_DIALOG = new Set(['save', 'saveAs', 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']);
+  desk.onMenu((cmd) => {
+    if ((document.querySelector('dialog[open]') || app.asking) && !IN_DIALOG.has(cmd)) return;
+    MENU[cmd]?.();
   });
-  // closing the window: offer to save first
+  // a song double-clicked in the file manager, or given to a second launch
+  desk.onOpenPath(async (path, more) => {
+    if (!await confirmDiscard()) return;
+    try {
+      const f = await desk.readFile(path);
+      openBytes(f.data, f.name, /\.mtk$/i.test(f.name) ? f.path : null);
+      if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
+    } catch (err) { showStatus(`Could not open ${fileName(path)}: ${err.message}`, 8000); }
+  });
+  // closing the window: offer to save first ("Don't Save" also drops the autosave)
   desk.onCloseRequest(async () => {
-    saveUI(); saveNow();
-    if (!app.saved) {
-      const r = await desk.askSave(app.filePath ? app.filePath.split(/[\\/]/).pop() : (app.song.name.trim() || 'the song'));
-      if (r === 'cancel') return;
-      if (r === 'save' && !await saveMTK()) return;
-    }
-    desk.close();
+    if (app.asking) { desk.closeCancelled(); return; }      // a question is up: that one first
+    app.asking = true;
+    try {
+      commitField();
+      saveUI(); saveNow();
+      if (!app.saved) {
+        const r = await desk.askSave(songLabel());
+        if (r === 'cancel' || (r === 'save' && !await saveMTK())) { desk.closeCancelled(); return; }
+        if (r === 'discard') discardAutosave();
+      }
+      desk.close();
+    } catch { desk.closeCancelled(); } finally { app.asking = false; }
   });
 }
 
@@ -400,13 +461,30 @@ if (desk) {
   if (ui?.mode) app.mode = ui.mode;
   if (ui?.rollVoice != null) app.rollVoice = ui.rollVoice;
   const restored = restoreSong();
-  let song, saved = true, rack = null;
-  if (restored) { song = restored.song; saved = restored.saved; rack = ui?.rack?.length ? ui.rack : null; } else {
+  let song, saved = true, rack = null, path = null, clean, note = '';
+  if (restored) { song = restored.song; saved = restored.saved; path = restored.path; rack = ui?.rack?.length ? ui.rack : null; } else {
     try { song = await fetchSong('demo.mtk'); } catch { song = new Song(); }
   }
-  loadSong(song, null, rack, restored ? { scc: app.scc, path: restored.path } : {});
+  // the desktop: the song's file may have changed on disk since last time
+  if (desk && path) {
+    let disk = null;
+    try { disk = await desk.lastFile(path, !saved); } catch { /* unreadable: as missing */ }
+    const name = fileName(path);
+    if (!disk) {
+      note = `${name} is no longer where it was: this is the copy from last time`;
+      saved = false;
+    } else if (saved) {                     // nothing unsaved: the file as it is now
+      try { song = Song.fromMTK(disk.data); clean = new Uint8Array(disk.data); } catch { /* keep the copy */ }
+      if (disk.changed) note = `${name} was changed elsewhere: opened as it is now`;
+    } else if (disk.changed) {
+      note = `${name} was changed elsewhere since your last save: Save will ask before replacing it`;
+    } else clean = new Uint8Array(disk.data);
+  }
+  if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }
+  loadSong(song, null, rack, restored ? { scc: app.scc, path, ...(clean !== undefined ? { clean } : {}) } : {});
   app.saved = saved;
   updateTitle();
+  if (note) showStatus(note, 10000);
   desk?.ready();                        // now it can take files opened from outside
   setMode(app.mode);
   setView(ui?.view && ['rack', 'roll', 'tracker'].includes(ui.view) ? ui.view : 'rack');

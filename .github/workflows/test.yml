@@ -51,4 +51,6 @@ jobs:
         run: |
           xvfb-run -a npm test
           npm run dist:dir
-          MSXDESK_EXE=dist/linux-unpacked/msxtrack-studio xvfb-run -a npm test
+          xvfb-run -a npm run check:release
+          npm run dist:test
+          MSXDESK_EXE=dist-test/linux-unpacked/msxtrack-studio xvfb-run -a npm test

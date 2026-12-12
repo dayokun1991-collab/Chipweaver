@@ -4,7 +4,7 @@
 import { noteName, MAXPAT, clamp } from '../mtk.js';
 import {
   app, $, hex, edit, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff,
-  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel, esc, selectIns,
+  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel, esc, selectIns, ask,
 } from '../core.js';
 import { setIns } from './instrument.js';
 
@@ -185,7 +185,7 @@ function retune(ch, note) {
 }
 
 // moving a channel to another voice moves its notes in every pattern
-rows.addEventListener('change', (e) => {
+rows.addEventListener('change', async (e) => {
   const sel = e.target.closest('.rk-voice');
   if (!sel) return;
   const ch = app.rack[+sel.closest('.rk-row').dataset.i], to = +sel.value, from = ch.voice;
@@ -199,7 +199,7 @@ rows.addEventListener('change', (e) => {
       if (c.note && c.note < 97 && insOf[r] === ch.ins && app.song.getCell(p, r, to).note) clash++;
     }
   }
-  if (clash && !window.confirm(`Voice ${VOICES[to]} already has ${clash} note${clash > 1 ? 's' : ''} on the same rows. Replace ${clash > 1 ? 'them' : 'it'} with ${app.song.insName(ch.ins) || 'this line'}'s notes?`)) {
+  if (clash && !await ask(`Voice ${VOICES[to]} already has ${clash} note${clash > 1 ? 's' : ''} on the same rows. Replace ${clash > 1 ? 'them' : 'it'} with ${app.song.insName(ch.ins) || 'this line'}'s notes?`, 'Replace')) {
     sel.value = from;
     return;
   }

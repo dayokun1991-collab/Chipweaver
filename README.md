@@ -396,16 +396,34 @@ The Studio also runs as a desktop program for Windows, macOS and Linux:
 the same page in an [Electron](https://www.electronjs.org/) window, with
 
 * native **Open**, **Save**, **Save As** and **Export** dialogs; Save
-  (Ctrl+S) writes back into the song's own file, and the window title shows
-  the file with a • while it has unsaved changes
-* a **File / Edit / View / Help** menu
-* "Save the changes?" when you close the window with unsaved changes
-* `.mtk` files opening in it from the file manager (one window: a second
-  file goes to the running one)
-* sound, MIDI keyboards and the autosave as in Chrome
+  (Ctrl+S) writes back into the song's own file (a name typed without an
+  extension gets one), and the window title shows the file with a • while
+  it has unsaved changes. A save writes a new file and then replaces the
+  old one, so a failed save leaves the old file whole.
+* a **File / Edit / View / Help** menu; Edit works on text fields and on
+  the tracker's and piano roll's notes, and a right-click in a text field
+  shows Cut / Copy / Paste. Help → About shows the versions and opens the
+  third-party licenses (`desktop/licenses`).
+* "Save the changes?" when you close the window or open another song with
+  unsaved changes; **Don't Save** really throws them away, including the
+  autosave
+* `.mtk` files opening in it from the file manager, from the command line
+  (paths or `file://` URIs) or by dropping them on the window. There is one
+  window: a second launch hands its file to the running one.
+* after a restart, the song file you had open; if it changed on disk while
+  the program was closed, it opens as it is now (with unsaved changes kept,
+  Save then asks before replacing the newer file)
+* sound, MIDI keyboards and the autosave as in Chrome. If the page crashes,
+  a message offers to reload it (the autosave is a moment old).
 
 The page reaches the computer only through `desktop/preload.cjs`: it can
-read and write only files you picked in a dialog or opened from outside.
+read and write only files you picked in a dialog, dropped or opened from
+outside. It loads only its own files (Content-Security-Policy), cannot
+leave its own address, and gets only the MIDI and clipboard-write
+permissions. Packaged builds have the Electron fuses set (no
+`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, the app only from its
+`app.asar`) and refuse `--remote-debugging-port`. There is no spell checker,
+so the program makes no network requests of its own.
 
 ```sh
 cd desktop
@@ -413,13 +431,25 @@ npm install                 # Electron and electron-builder (development only)
 npm start                   # run it from the repository (uses ../web)
 npm run dist                # installers in desktop/dist: NSIS (Windows), DMG (macOS), AppImage (Linux)
 npm run dist:dir            # just the unpacked program, e.g. for a Steam depot
-xvfb-run -a npm test        # drives the app with Playwright (needs the "playwright" package)
+npm run check:release       # checks the fuses of dist/linux-unpacked
+npm run dist:test           # a test build in desktop/dist-test that Playwright can drive
+xvfb-run -a npm test        # drives the app with Playwright (needs the "playwright" package);
+                            # MSXDESK_EXE=dist-test/linux-unpacked/msxtrack-studio for the test build
 ```
+
+On Linux, the AppImage's menu entry (`msxtrack-studio.desktop`) registers
+`.mtk` files (`application/x-msxtrack`) and runs with Chromium's sandbox;
+it falls back to `--no-sandbox` only when the system has no unprivileged
+user namespaces. The unpacked program (a Steam depot, a zip) should be
+started with `msxtrack-studio.sh` next to it, which does the same check: a
+Steam depot cannot ship the SUID-root `chrome-sandbox` that Chromium needs
+otherwise.
 
 Build each system's installer on that system (or in CI). A macOS build
 for other people needs signing and notarizing with an Apple developer
 account, and a Windows one should be signed to avoid SmartScreen warnings.
-There is no app icon yet (Electron's default is used).
+There is no app icon yet (Electron's default is used), and the project has
+no license of its own yet: that choice is the author's.
 
 ## Using songs in games: the MTKPLAY replayer
 
