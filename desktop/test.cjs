@@ -250,7 +250,7 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   // a crashed page does not keep the window from closing
   await holdBoxes(app);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer());
-  await wait(1000);
+  for (let i = 0; i < 40 && (await boxes(app)) < 1; i++) await wait(250);   // the crash message is up
   const gone = app.waitForEvent('close', { timeout: 10000 }).then(() => true, () => false);
   await closeWin(app);
   check('a crashed window still closes', await gone);
