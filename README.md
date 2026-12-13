@@ -401,12 +401,15 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
   it has unsaved changes. The program asks before replacing an existing
   file, and before Save replaces a file another program changed meanwhile
   (by its contents, not only its time). A save writes a new file beside
-  the old one and then puts it in its place, keeping its permissions, so
-  a crash or a full disk leaves the old file as it was; symlinks keep
-  pointing at it, and read-only files are not replaced. A file with hard
-  links, or in a folder you can't write to, is written in place (its old
-  contents put back if that fails). Devices and pipes named like a song
-  are refused.
+  the old one and then puts it in its place, keeping its permissions,
+  ACLs and extended attributes, so a crash leaves the old file as it was
+  (and a temporary file a crash left behind is removed later); symlinks
+  keep pointing at it, and read-only files are not replaced. A file with
+  hard links, in a folder you can't write to, or on a disk with no room
+  for a second copy is written in place (its old contents put back if
+  that fails). Devices and pipes named like a song are refused, and a
+  disk that does not answer for 30 seconds gives an error rather than a
+  window that waits for ever.
 * a **File / Edit / View / Help** menu; Edit works on text fields and on
   the tracker's and piano roll's notes, and a right-click in a text field
   shows Cut / Copy / Paste. Help → About shows the versions and opens the
@@ -423,15 +426,22 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
   Save then asks before replacing the newer file)
 * sound, MIDI keyboards and the autosave as in Chrome. If the page crashes,
   a message offers to reload it (the autosave is a moment old). When the
-  system ends the program (logging out), it keeps the song in the autosave
-  without asking, and the next start brings it back with its changes.
-* zoom with Ctrl and + / − / 0 on any keyboard layout, or the keypad
+  system ends the program (logging out, SIGTERM, SIGHUP or SIGINT), it
+  lets a save under way finish, keeps the song in the autosave without
+  asking, and the next start brings it back with its changes; a hung page
+  does not keep it running.
+* zoom with Ctrl and + / − / 0 on any keyboard layout, or the keypad; the
+  window's size and place are kept between runs
+* closing while a song is being saved closes once the save is done;
+  closing the Export dialog (or the window) stops an export being made
 
 The page reaches the computer only through `desktop/preload.cjs`: it can
 read and write only files you picked in a dialog, dropped or opened from
 outside. It loads only its own files (Content-Security-Policy), cannot
 leave its own address, and gets only the MIDI and clipboard-write
-permissions. Packaged builds have the Electron fuses set (no
+permissions. A web link it opens goes to the browser only right after a
+click or a key, one a second, and not to this computer's own network or
+an address with a password. Packaged builds have the Electron fuses set (no
 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, the app only from its
 `app.asar`) and refuse the debugging switches (`--remote-debugging-port`,
 `--js-flags` and the like, also spelled with one dash). Electron checks the
@@ -456,7 +466,10 @@ it falls back to `--no-sandbox` only when the system has no unprivileged
 user namespaces. The unpacked program (a Steam depot, a zip) should be
 started with `msxtrack-studio.sh` next to it, which does the same check: a
 Steam depot cannot ship the SUID-root `chrome-sandbox` that Chromium needs
-otherwise.
+otherwise. Run as root, the script starts it with `--no-sandbox` (Chromium
+refuses to start its sandbox as root); the AppImage then needs
+`--no-sandbox` given by hand. From the AppImage, links and folders are
+opened with the system's own environment, not the AppImage's libraries.
 
 Build each system's installer on that system (or in CI). A macOS build
 for other people needs signing and notarizing with an Apple developer

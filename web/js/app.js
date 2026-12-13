@@ -159,8 +159,10 @@ document.addEventListener('keydown', (e) => {
   if (mod && k === 's') { e.preventDefault(); saveMTK(e.shiftKey && !!desk); return; }   // also from a text field
   // (a dropdown has no undo of its own: Ctrl+Z/Y there undo the song)
   const listUndo = e.target.tagName === 'SELECT' && mod && (k === 'z' || k === 'y');
-  if (isTyping(e.target) && !listUndo) return;
-  if (((e.target.tagName === 'BUTTON' && (e.target !== clicked || e.target.closest('dialog'))) || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ')) return;
+  // (a control just used with the mouse: Space plays, as anywhere else)
+  const mouseSpace = k === ' ' && !mod && e.target === clicked && !e.target.closest('dialog');
+  if (isTyping(e.target) && !listUndo && !mouseSpace) return;
+  if ((e.target.tagName === 'BUTTON' || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ') && !mouseSpace) return;
 
   if (mod && k === 'z') { e.preventDefault(); undoRedo(e.shiftKey); return; }
   if (mod && k === 'y') { e.preventDefault(); undoRedo(true); return; }
@@ -195,12 +197,20 @@ function release(code) {
 }
 document.addEventListener('keyup', (e) => release(e.code));
 const releaseAll = () => [...held.keys()].forEach(release);
+// a native dialog or menu takes the keyboard and the mouse: every note stops
+// (also one held with the mouse on the piano or an instrument's Test button)
+const releaseEverything = () => { releaseAll(); for (let v = 0; v < 8; v++) jamOff(v); };
 window.addEventListener('blur', releaseAll);
 
-// a button just clicked with the mouse: Space and Enter go on playing (not
-// clicking it again); a button reached with the keyboard (Tab) takes them
+// a button, checkbox or list just used with the mouse: Space goes on playing
+// (not clicking it again or opening the list); one reached with the keyboard
+// (Tab) takes it
 let clicked = null;
-document.addEventListener('pointerdown', (e) => { clicked = e.target.closest?.('button') || null; }, true);
+document.addEventListener('pointerdown', (e) => {
+  const label = e.target.closest?.('label')?.control;
+  clicked = e.target.closest?.('button, select, input[type=checkbox], input[type=radio]')
+    || (['checkbox', 'radio'].includes(label?.type) ? label : null);
+}, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Tab') clicked = null; }, true);
 
 function setOctave(o) { app.octave = clamp(o, 1, 8); $('oct').textContent = app.octave; buildPiano(); }
@@ -264,6 +274,7 @@ document.addEventListener('dragover', (e) => {
 });
 document.addEventListener('drop', async (e) => {
   const f = e.dataTransfer?.files?.[0];
+  const more = (e.dataTransfer?.files?.length || 1) - 1;
   if (e.defaultPrevented || !f) return;
   e.preventDefault();
   if (!/\.(mtk|mid|midi|rmi)$/i.test(f.name)) { showStatus('Drop a .mtk song or a MIDI file here to open it', 6000); return; }
@@ -272,12 +283,13 @@ document.addEventListener('drop', async (e) => {
   try {
     if (desk) { const r = await desk.openDropped(f); openBytes(r.data, r.name, /\.mtk$/i.test(r.name) ? r.path : null); }
     else openBytes(await f.arrayBuffer(), f.name);
+    if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
   } catch (err) { showStatus(`Could not open ${f.name}: ${err.message}`, 8000); }
 });
 
 // a question, a Save dialog or an export is under way: a song from outside
 // waits for it (see whenFree)
-function busy() { return app.asking || app.saving > 0; }
+function busy() { return app.asking || app.saving > 0 || app.exporting; }
 
 function fileBase(song = app.song) {
   return (song.name || 'song').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'song';
@@ -381,11 +393,13 @@ $('exp-go').addEventListener('click', async (e) => {
   prog.hidden = false;
   prog.value = 0;
   $('exp-msg').textContent = 'Playing the song…';
-  // the song being exported keeps its name (a song from outside waits)
+  // the song being exported keeps its name (a song from outside waits);
+  // closing the dialog (Close, Escape) or the window stops it
   const base = fileBase();
-  app.saving = (app.saving || 0) + 1;
+  app.exporting = true;
+  exportStop = false;
   try {
-    const onProgress = (v) => { prog.value = v; };
+    const onProgress = (v) => { if (exportStop) throw new Error('stopped'); prog.value = v; };
     const audioData = await renderSong(app.song.data, {
       hz: app.hz, loops: +$('exp-loops').value, fade: $('exp-fade').checked,
       // the mixer as you hear it: muted (or not soloed) voices are silent
@@ -398,18 +412,24 @@ $('exp-go').addEventListener('click', async (e) => {
       blob = await toMp3(audioData, { kbps: +$('exp-rate').value, onProgress });
     } else blob = toWav(audioData);
     prog.value = 1;
+    app.exporting = false;
+    if (exportStop || !dlgExport.open) { $('exp-msg').textContent = 'Stopped.'; return; }
     const secs = audioData.left.length / 44100;
     if (!await download(blob, `${base}.${fmt}`)) { $('exp-msg').textContent = 'Not saved.'; return; }
     const rs = Math.round(secs);
     $('exp-msg').textContent = `Done: ${Math.floor(rs / 60)}:${String(rs % 60).padStart(2, '0')}, ${audioData.right ? 'stereo' : 'mono'}, ${(blob.size / 1024).toFixed(0)} KB.`
       + (audioData.cut ? ` The song is longer than ${MAX_SECONDS / 60} minutes: it was cut there, with a fade.` : '');
   } catch (err) {
-    $('exp-msg').textContent = `Export failed: ${err.message}`;
+    $('exp-msg').textContent = exportStop ? 'Stopped.' : `Export failed: ${err.message}`;
   } finally {
-    app.saving--;
+    app.exporting = false;
     btn.disabled = false;
   }
 });
+let exportStop = false;
+dlgExport.addEventListener('close', () => { if (app.exporting) { exportStop = true; showStatus('Export stopped'); } });
+// a dialog's Cancel / Close button (not its submit button: Enter does the dialog's job)
+document.querySelectorAll('dialog button[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close('cancel'); });
 
 $('btn-help').onclick = () => $('dlg-help').showModal();
 $('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}${c === '8xx' ? '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' : ''}</td></tr>`).join('')}`;
@@ -435,7 +455,7 @@ if (desk) {
     const text = sel && !sel.isCollapsed && sel.toString();
     // text selected on the page (song info, status, Help): copy that; not
     // in the tracker or the piano roll (their notes)
-    const notes = el === grid || el?.tagName === 'CANVAS';
+    const notes = el === grid || el?.id === 'pr-grid';
     if (cmd === 'copy' && text && !notes) { desk.edit('copy'); return; }
     if (dlg) {                                 // one of the page's dialogs: its text
       if (cmd === 'selectAll') sel?.selectAllChildren(dlg);
@@ -489,7 +509,7 @@ if (desk) {
   // a song file from outside that can't be opened (not a song, not on this computer)
   // (with the note from the start, if that is still shown)
   desk.onNotice((text) => showStatus(startNote ? `${startNote} · ${text}` : text, 10000));
-  desk.onReleaseKeys(releaseAll);
+  desk.onReleaseKeys(releaseEverything);
   desk.onAutosave(() => { commitField(); saveUI(); saveNow(); });
   // the zoom keys of every keyboard layout (Ctrl and =, + or − of the main
   // keys or the keypad; Ctrl+0 back to 100 %), also in dialogs
@@ -497,14 +517,21 @@ if (desk) {
     if (!e.ctrlKey || e.altKey || e.metaKey) return;
     const k = e.key, c = e.code;
     const z = k === '=' || k === '+' || c === 'NumpadAdd' ? 1 : k === '-' || k === '_' || c === 'NumpadSubtract' ? -1
-      : k === '0' || c === 'Numpad0' || c === 'Digit0' ? 0 : null;
+      // (the keypad's 0 with NumLock off is Insert: Ctrl+Insert copies)
+      : k === '0' || (c === 'Digit0' && k !== 'Insert') ? 0 : null;
     if (z === null) return;
     e.preventDefault();
     desk.zoom(z);
   }, true);
   // closing the window: offer to save first ("Don't Save" also drops the autosave)
   desk.onCloseRequest(async () => {
-    if (busy()) { desk.closeCancelled(); return; }      // a question or Save dialog is up: that one first
+    if (app.asking) { desk.closeCancelled(); return; }  // a question is up: that one first
+    if (app.exporting) { exportStop = true; dlgExport.close(); }   // an export being played: it stops
+    if (busy()) {                                      // a Save dialog, or a file being written
+      showStatus('The window closes once the save is done', 8000);
+      while (busy()) await new Promise((r) => setTimeout(r, 150));
+      if (app.asking) { desk.closeCancelled(); return; }
+    }
     app.asking = true;
     try {
       commitField();
@@ -561,6 +588,7 @@ if (desk) {
       }
     } else if (disk.changed) {
       note = `${name} was changed elsewhere since your last save: Save will ask before replacing it`;
+      clean = new Uint8Array(disk.data);    // ("Don't Save": the file as it is now)
     } else clean = new Uint8Array(disk.data);
   }
   if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }

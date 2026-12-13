@@ -555,6 +555,75 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
     spawnSync('umount', [small]);
   } else console.log('(full disk: needs root for a small tmpfs, not checked)');
 
+  // ---- round 4 ----
+  // Export: closing the dialog (Escape) stops an MP3 being made
+  await stub(app, 'showSaveDialog', { canceled: true });
+  await page.click('#btn-export');
+  await page.check('input[name=fmt][value=mp3]');
+  await page.selectOption('#exp-loops', '3');
+  await page.click('#exp-go');
+  await page.waitForFunction(() => window.msxtrack.app.exporting, null, { timeout: 3000 }).catch(() => {});
+  globalThis.wasExporting = await ev(() => !!window.msxtrack.app.exporting);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.msxtrack.app.exporting, null, { timeout: 8000 }).catch(() => {});
+  check('Escape during an export stops it', (await calls(app, 'showSaveDialog')) === 0 && /stopped/i.test(await status(page)) && !(await ev(() => window.msxtrack.app.exporting)),
+    `${globalThis.wasExporting} ${await calls(app, 'showSaveDialog')} ${await status(page)}`);
+  // saving: the dialog answers the name it suggests, in this folder
+  await stub(app, 'showMessageBox', { response: 0 });
+  const r4 = path.join(tmp, 'r4');
+  fs.mkdirSync(r4);
+  await app.evaluate(({ dialog }, d) => { dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: `${d}/${o.defaultPath.split('/').pop()}` }); }, r4);
+  const saveAs = (name, text = 'R4 SONG') => ev(([n, t]) => window.msxdesk.saveFile({ name: n, data: new TextEncoder().encode(t), kind: 'mtk' }).then(() => 'ok', (e) => e.message), [name, text]);
+  const longName = `${'é'.repeat(124)}.mtk`;                    // 252 bytes
+  fs.writeFileSync(path.join(r4, longName), 'OLD');
+  const dead = path.join(r4, '.msxtrack-4194399-1.tmp'), live = path.join(r4, `.msxtrack-${process.pid}-7.tmp`);
+  fs.writeFileSync(dead, 'LEFT BY A CRASH');
+  fs.writeFileSync(live, 'BUSY');
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(r4, longName) });
+  const longR = await saveAs('long');
+  await app.evaluate(({ dialog }, d) => { dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: `${d}/${o.defaultPath.split('/').pop()}` }); }, r4);
+  check('a file with a 252-byte name can be saved again', longR === 'ok' && fs.readFileSync(path.join(r4, longName), 'utf8') === 'R4 SONG', longR);
+  check("... a crashed run's temporary file is removed, a running one's kept", !fs.existsSync(dead) && fs.existsSync(live), fs.readdirSync(r4).join(','));
+  fs.rmSync(live);
+  // a chain of links to a file not there yet
+  fs.symlinkSync('l2.mtk', path.join(r4, 'l1.mtk'));
+  fs.symlinkSync('chained.mtk', path.join(r4, 'l2.mtk'));
+  const chainR = await saveAs('l1.mtk', 'CHAINED');
+  check('Save onto a chain of links makes the file at its end', chainR === 'ok' && fs.lstatSync(path.join(r4, 'l2.mtk')).isSymbolicLink() && fs.readFileSync(path.join(r4, 'chained.mtk'), 'utf8') === 'CHAINED', chainR);
+  // a link and its target saved at once
+  fs.writeFileSync(path.join(r4, 'pair.mtk'), 'OLD');
+  fs.symlinkSync('pair.mtk', path.join(r4, 'pair-link.mtk'));
+  const both = await Promise.all([saveAs('pair.mtk', 'ONE'), saveAs('pair-link.mtk', 'TWO')]);
+  check('a link and its target saved at once both save', both.every((x) => x === 'ok') && fs.lstatSync(path.join(r4, 'pair-link.mtk')).isSymbolicLink(), both.join(' / '));
+  check('... and leave no temporary file', !fs.readdirSync(r4).some((n) => n.endsWith('.tmp')), fs.readdirSync(r4).join(','));
+  // extended attributes (tags, ACLs) stay on the file
+  const xa = (op) => spawnSync('python3', ['-c', `import os,sys\nf=sys.argv[1]\n${op}`, path.join(r4, 'pair.mtk')], { encoding: 'utf8' });
+  if (xa("os.setxattr(f,'user.msxtest',b'kept')").status === 0) {
+    const xr = await saveAs('pair.mtk', 'THREE');
+    const got = xa("print(os.getxattr(f,'user.msxtest').decode())").stdout.trim();
+    check('a save keeps the extended attributes', xr === 'ok' && got === 'kept' && fs.readFileSync(path.join(r4, 'pair.mtk'), 'utf8') === 'THREE', `${xr} ${got}`);
+  } else console.log('(extended attributes: not available here, not checked)');
+  // a very long name from the page is trimmed at once
+  await stub(app, 'showSaveDialog', { canceled: true });
+  const t0 = Date.now();
+  await ev(() => window.msxdesk.saveFile({ name: 'é'.repeat(200000), data: new Uint8Array(3), kind: 'mtk' }).catch(() => {}));
+  check('a very long suggested name does not hold the program up', Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+  // a song over 64 MB is not saved (it could not be opened again)
+  const bigR = await ev(() => window.msxdesk.writeFile('/nowhere/big.mtk', new Uint8Array(64 * 1024 * 1024 + 1)).then(() => 'saved', (e) => e.message));
+  check('a song over 64 MB is refused', /too big/.test(bigR), bigR);
+  // links from the page open in the browser only after a click or a key
+  await app.evaluate(({ shell }) => { globalThis.opened = []; shell.openExternal = async (u) => { globalThis.opened.push(u); }; });
+  await page.waitForTimeout(1200);
+  await ev(() => { window.open('https://example.com/none'); });
+  await page.mouse.click(5, 890);
+  await ev(() => { window.open('https://example.com/clicked'); window.open('https://example.com/again'); });
+  await page.waitForTimeout(1100);
+  await page.mouse.click(5, 890);
+  await ev(() => { window.open('http://127.0.0.1:8080/'); window.open('https://user:pw@example.com/'); });
+  await page.waitForTimeout(300);
+  const opened = await app.evaluate(() => globalThis.opened);
+  check('the page opens a web link only after a click, one at a time, not local or with a password', JSON.stringify(opened) === '["https://example.com/clicked"]', JSON.stringify(opened));
+
   // (from here: "Save the changes?" is answered Don't Save)
   await stub(app, 'showMessageBox', { response: 1 });
   await ev(() => { window.msxtrack.app.saved = true; });
@@ -587,7 +656,33 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   ({ app, page, errors } = await launch());
   await page.waitForTimeout(800);
   check('... and the changes come back at the next start', (await page.title()).startsWith('• other.mtk') && (await ev(() => window.msxtrack.app.song.name)) === 'AT THE END', await page.title());
-  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }); });
+  await app.evaluate(({ dialog, BrowserWindow }) => {
+    dialog.showMessageBox = async () => ({ response: 1 });
+    BrowserWindow.getAllWindows()[0].setBounds({ x: 40, y: 30, width: 1100, height: 700 });
+  });
+  await page.waitForTimeout(300);
+  await app.close().catch(() => {});
+  // the next start: the window's size is kept; the state file may not make
+  // the page open anything but songs
+  const stateFile = path.join(tmp, 'profile', 'desktop-state.json');
+  const secret = path.join(tmp, 'secret.txt');
+  fs.writeFileSync(secret, 'SECRET');
+  const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  st.files[secret] = { mtimeMs: fs.statSync(secret).mtimeMs, hash: null };
+  fs.writeFileSync(stateFile, JSON.stringify(st));
+  ({ app, page, errors } = await launch());
+  await page.waitForTimeout(800);
+  const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+  check('the window keeps its size between runs', bounds.width === 1100 && bounds.height === 700, JSON.stringify(bounds));
+  check('the state file cannot hand the page another file', (await ev((p) => window.msxdesk.lastFile(p, false).then((f) => f, (e) => e.message), secret)) === null);
+  // a hung page does not keep the program running when the system ends it (SIGHUP)
+  await ev(() => { setTimeout(() => { for (;;); }, 50); });
+  await page.waitForTimeout(500);
+  const proc2 = app.process();
+  const t1 = Date.now();
+  const gone2 = new Promise((r) => proc2.once('exit', () => r(true)));
+  proc2.kill('SIGHUP');
+  check('SIGHUP with a hung page still ends the program', await Promise.race([gone2, new Promise((r) => setTimeout(() => r(false), 20000))]), `${Date.now() - t1} ms`);
   await app.close().catch(() => {});
 
   fs.rmSync(tmp, { recursive: true, force: true });

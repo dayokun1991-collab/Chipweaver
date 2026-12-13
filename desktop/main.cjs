@@ -1,7 +1,8 @@
 // MSXTRACK Studio as a desktop program: the web Studio (../web) in an
 // Electron window, with native file dialogs, a menu and "save changes?" on
 // close. The page talks to this file only through preload.cjs.
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
+const { execFile, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -49,6 +50,10 @@ if (app.isPackaged && !TEST_BUILD && debugSwitch()) {
   process.exit(1);
 }
 
+// output nobody reads (a closed pipe) is not an error
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
 // a release build: SIGUSR1 (which would start Node's inspector) does nothing,
 // rather than end the program without asking to save
 if (app.isPackaged && !TEST_BUILD) process.on('SIGUSR1', () => {});
@@ -81,9 +86,22 @@ const STATE = path.join(app.getPath('userData'), 'desktop-state.json');
 // files: the song files of the last runs, as they were when opened or saved
 // here (a few, so that a song and its autosave never disagree about which)
 let state = { lastDir: null, current: null, files: {} };
-try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch { /* first run */ }
-if (!state.files || typeof state.files !== 'object') state.files = {};
-const saveState = () => { try { fs.writeFileSync(STATE, JSON.stringify(state)); } catch { /* not important */ } };
+const plain = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+try {
+  const s = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+  if (plain(s)) state = { ...state, ...s };
+} catch { /* first run */ }
+if (typeof state.lastDir !== 'string') state.lastDir = null;
+if (!plain(state.current) || typeof state.current.path !== 'string') state.current = null;
+// (only song files: what the page may open again without the Open dialog)
+state.files = plain(state.files) ? Object.fromEntries(Object.entries(state.files)
+  .filter(([p, c]) => path.isAbsolute(p) && /\.mtk$/i.test(p) && plain(c))) : {};
+if (!plain(state.bounds)) state.bounds = null;
+// (a new file renamed over the old one: a crash while writing leaves the old one)
+const saveState = () => {
+  const tmp = `${STATE}.${process.pid}.tmp`;
+  try { fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, STATE); } catch { try { fs.rmSync(tmp, { force: true }); } catch { /* not important */ } }
+};
 const startDir = () => {
   for (const d of [state.lastDir, app.getPath('documents'), app.getPath('home')]) if (d && fs.existsSync(d)) return d;
   return process.cwd();
@@ -226,7 +244,7 @@ function menu() {
       label: '&Help',
       submenu: [
         { label: 'MSXTRACK Help', accelerator: 'F1', click: send('help') },
-        { label: 'Project page', click: () => shell.openExternal('https://github.com/dayokun1991-collab/msxtrack') },
+        { label: 'Project page', click: () => openOutside('https://github.com/dayokun1991-collab/msxtrack') },
         { type: 'separator' },
         { label: 'About MSXTRACK Studio', click: about },
       ],
@@ -240,6 +258,52 @@ function zoom(d) {
   const wc = win?.webContents;
   if (!wc) return;
   wc.setZoomLevel(d ? Math.max(-8, Math.min(9, wc.getZoomLevel() + 0.5 * Math.sign(d))) : 0);
+}
+
+// a web page in the browser, or a folder in the file manager. In an AppImage,
+// the program's own libraries and paths are left out of what xdg-open (and
+// the browser it starts) gets.
+const APPIMAGE_VARS = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD'];
+const PATH_VARS = ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR', 'PERLLIB', 'PYTHONPATH', 'QT_PLUGIN_PATH', 'GST_PLUGIN_SYSTEM_PATH', 'GST_PLUGIN_SYSTEM_PATH_1_0'];
+function outsideEnv() {
+  const env = { ...process.env };
+  const dir = env.APPDIR;
+  for (const k of APPIMAGE_VARS) delete env[k];
+  for (const k of Object.keys(env)) if (k.startsWith('APPIMAGE_')) delete env[k];
+  if (dir) {
+    for (const k of PATH_VARS) {
+      if (env[k] === undefined) continue;
+      const kept = env[k].split(':').filter((d) => d && d !== dir && !d.startsWith(dir + '/'));
+      if (kept.length) env[k] = kept.join(':'); else delete env[k];
+    }
+  }
+  return env;
+}
+function openOutside(target) {
+  if (process.platform === 'linux' && process.env.APPIMAGE) {
+    try {
+      const c = spawn('xdg-open', [target], { env: outsideEnv(), detached: true, stdio: 'ignore' });
+      c.on('error', () => {});
+      c.unref();
+    } catch { /* no xdg-open */ }
+    return;
+  }
+  if (/^https?:/i.test(target)) shell.openExternal(target).catch(() => {}); else shell.openPath(target);
+}
+
+// links the page opens in the browser: only just after a click or a key (a
+// page does not open sites by itself), one a second, web sites only (not this
+// computer or its network, nor addresses with a password)
+let lastInput = 0, lastOpened = 0;
+const LOCAL_HOST = /^(localhost|.*\.localhost|.*\.local|0\.0\.0\.0|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[.*\])$/i;
+function linkOut(url) {
+  let u;
+  try { u = new URL(url); } catch { return; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.hostname || LOCAL_HOST.test(u.hostname)) return;
+  const now = Date.now();
+  if (now - lastInput > 1000 || now - lastOpened < 1000) return;
+  lastOpened = now;
+  openOutside(u.href);
 }
 
 // a native menu or dialog takes the keyboard: the page lets go of the notes
@@ -262,7 +326,7 @@ function about() {
   }).then((r) => {
     if (r.response !== 1) return;
     const dir = app.isPackaged ? path.join(process.resourcesPath, 'licenses') : path.join(__dirname, 'licenses');
-    shell.openPath(dir);
+    openOutside(dir);
   });
 }
 
@@ -333,9 +397,27 @@ async function notAnswering() {
   if (r.response === 0) { allowClose = true; win.destroy(); } else closing = false;
 }
 
+// the window's size and place, as the last run left them (on a screen that
+// is still there)
+function lastBounds() {
+  const b = state.bounds;
+  const size = { width: 1440, height: 900 };
+  if (!b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return size;
+  const width = Math.max(1024, Math.min(10000, Math.round(b.width))), height = Math.max(640, Math.min(10000, Math.round(b.height)));
+  const seen = screen.getAllDisplays().some(({ workArea: a }) =>
+    b.x < a.x + a.width - 100 && b.x + width > a.x + 100 && b.y >= a.y - 20 && b.y < a.y + a.height - 100);
+  return seen ? { x: Math.round(b.x), y: Math.round(b.y), width, height } : { width, height };
+}
+function keepBounds() {
+  if (!win || win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
+  const maximized = win.isMaximized();
+  state.bounds = { ...(maximized ? win.getNormalBounds() : win.getBounds()), maximized };
+  saveState();
+}
+
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1024, minHeight: 640,
+    ...lastBounds(), minWidth: 1024, minHeight: 640,
     backgroundColor: '#1e2226', show: false, title: 'MSXTRACK Studio',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -344,11 +426,14 @@ function createWindow() {
     },
   });
   const wc = win.webContents;
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (state.bounds?.maximized) win.maximize(); win.show(); });
+  // full screen: the menu bar comes back with Alt
+  win.on('enter-full-screen', () => win.setAutoHideMenuBar(true));
+  win.on('leave-full-screen', () => { win.setAutoHideMenuBar(false); win.setMenuBarVisibility(true); });
   // stay on the Studio: links to the web open in the browser
-  wc.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
+  wc.setWindowOpenHandler(({ url }) => { linkOut(url); return { action: 'deny' }; });
+  wc.on('input-event', (_e, input) => {
+    if (['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown'].includes(input.type)) lastInput = Date.now();
   });
   wc.on('will-navigate', (e, url) => { if (!ours(url)) e.preventDefault(); });
   wc.on('will-frame-navigate', (e) => { if (!ours(e.url)) e.preventDefault(); });
@@ -364,6 +449,7 @@ function createWindow() {
   // closing: the page asks to save changes first, then calls close(); a page
   // that has crashed, hangs or does not answer does not keep the window open
   win.on('close', (e) => {
+    keepBounds();
     if (allowClose || !pageReady || wc.isCrashed()) return;
     e.preventDefault();
     if (closing) { raise(); return; }       // its question is already up
@@ -393,9 +479,14 @@ function friendly(err) {
     ENOTDIR: 'a part of the path is not a folder', ENAMETOOLONG: 'the file name is too long',
     ENOSPC: 'the disk is full', EROFS: 'the disk is read-only', EBUSY: 'the file is in use',
     EEXIST: 'the file already exists', EMFILE: 'too many open files', EROFILE: 'the file is read-only',
-    ENOTFILE: 'that is not a file but a device, pipe or socket',
+    ENOTFILE: 'that is not a file but a device, pipe or socket', EIO: 'the disk could not read or write it',
+    EDQUOT: 'your disk quota is used up', ELOOP: 'too many symbolic links', EFBIG: 'the file is too big for that disk',
+    ETXTBSY: 'the file is in use', ESTALE: 'the network folder is no longer there', ENXIO: 'the device is not there',
   }[err.code];
-  return text ? `${text[0].toUpperCase()}${text.slice(1)}${where}` : (err.message || String(err));
+  if (text) return `${text[0].toUpperCase()}${text.slice(1)}${where}`;
+  // (a system error not listed: its code, not the system's wording)
+  if (typeof err.code === 'string' && /^E[A-Z0-9]+$/.test(err.code) && err.code !== 'ESLOW') return `The file could not be used (${err.code})${where}`;
+  return err.message || String(err);
 }
 const MAX_READ = 64 * 1024 * 1024;
 const NONBLOCK = fs.constants.O_NONBLOCK || 0;     // (a pipe or device named like a song does not hang the open)
@@ -404,10 +495,13 @@ const notFile = (p) => Object.assign(new Error('not a file'), { code: 'ENOTFILE'
 // a disk that does not answer (a network folder gone away) does not keep the
 // window waiting for ever
 const SLOW = 30000;
-function inTime(job, p, what) {
+function inTime(job, p, what, onLate = null) {
   let t;
   const late = new Promise((_r, no) => {
-    t = setTimeout(() => no(new Error(`The disk does not answer: ${what} ${path.basename(p)} did not finish`)), SLOW);
+    t = setTimeout(() => {
+      onLate?.();
+      no(Object.assign(new Error(`The disk does not answer: ${what} ${path.basename(p)} did not finish`), { code: 'ESLOW' }));
+    }, SLOW);
   });
   return Promise.race([job, late]).finally(() => clearTimeout(t));
 }
@@ -444,9 +538,15 @@ async function fileResult(p) {
 // contents: file times can be coarse, or kept by the program)
 async function changedOnDisk(p) {
   const k = known.get(p);
-  if (!k || !fs.existsSync(p)) return false;
-  if (!k.hash) return Math.abs(mtime(p) - k.mtimeMs) > 1;
-  try { return sha((await readPlain(p)).data) !== k.hash; } catch { return Math.abs(mtime(p) - k.mtimeMs) > 1; }
+  if (!k) return false;
+  try {
+    const { data, st } = await inTime(readPlain(p), p, 'reading');
+    return k.hash ? sha(data) !== k.hash : Math.abs(st.mtimeMs - k.mtimeMs) > 1;
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    if (err.code === 'ESLOW') throw err;
+    return Math.abs(mtime(p) - k.mtimeMs) > 1;      // (one it may write but not read)
+  }
 }
 // all the bytes, or an error (a full disk first writes part of them)
 async function writeAll(fh, buf) {
@@ -456,31 +556,48 @@ async function writeAll(fh, buf) {
     off += bytesWritten;
   }
 }
-// Save a file, one save of a file at a time. Through a symlink, its target
-// gets the save (a link to a file not there yet: it is made). A read-only file
-// is not replaced. Normally a new file is written beside it and then takes its
-// place, with its permissions: a crash or a full disk leaves the old file as
-// it was. A file with hard links, someone else's file, or one in a folder
-// that is read-only is written in place, its old contents put back if that
-// fails part way.
-const writing = new Map();
-function writeSong(p, data) {
-  const job = (writing.get(p) || Promise.resolve()).catch(() => {}).then(() => writeSafe(p, Buffer.from(data)));
-  writing.set(p, job);
-  job.finally(() => { if (writing.get(p) === job) writing.delete(p); }).catch(() => {});
-  return inTime(job, p, 'saving');
-}
-const KEEP_OLD = 64 * 1024 * 1024;           // in-place: the old contents kept to put back, up to this size
-async function writeSafe(p, buf) {
-  let target = p;
-  let lst = null;
-  try { lst = await fs.promises.lstat(p); } catch (err) { if (err.code !== 'ENOENT') throw withPath(err, p); }
-  if (lst?.isSymbolicLink()) {
-    try { target = await fs.promises.realpath(p); } catch (err) {
-      if (err.code !== 'ENOENT') throw withPath(err, p);
-      target = path.resolve(path.dirname(p), await fs.promises.readlink(p));
-    }
+// the file a path saves into: through symbolic links, also a chain of them to
+// a file not there yet (it is made), and the folders' own links
+async function linkTarget(p) {
+  let t = path.resolve(p);
+  for (let i = 0; ; i++) {
+    let lst;
+    try { lst = await fs.promises.lstat(t); } catch (err) { if (err.code === 'ENOENT') break; throw withPath(err, p); }
+    if (!lst.isSymbolicLink()) break;
+    if (i >= 40) throw Object.assign(new Error('too many links'), { code: 'ELOOP', path: p });
+    t = path.resolve(path.dirname(t), await fs.promises.readlink(t));
   }
+  try { t = path.join(await fs.promises.realpath(path.dirname(t)), path.basename(t)); } catch { /* the folder is not there: the save says so */ }
+  return t;
+}
+// Save a file, one save of a file at a time (also through two names of it, a
+// link and its target). A read-only file is not replaced. Normally a new file
+// is written beside it and then takes its place, with its permissions, ACLs
+// and extended attributes: a crash or a full disk leaves the old file as it
+// was. A file with hard links, someone else's file, one in a folder that is
+// read-only, or one on a disk with no room for a second copy is written in
+// place, its old contents put back if that fails part way. A save that
+// finishes after its time ran out (the user was told it did not) is not
+// made, or, if it was too far along, the user is told it was made after all.
+const writing = new Map();
+const MAX_SONG = 64 * 1024 * 1024;           // (what opening a file reads)
+function writeSong(p, data) {
+  const buf = Buffer.from(data);
+  const ctl = { late: false };
+  const run = (async () => {
+    const target = await linkTarget(p);
+    const job = (writing.get(target) || Promise.resolve()).catch(() => {}).then(() => writeSafe(p, target, buf, ctl));
+    writing.set(target, job);
+    job.finally(() => { if (writing.get(target) === job) writing.delete(target); }).catch(() => {});
+    return job;
+  })();
+  return inTime(run, p, 'saving', () => { ctl.late = true; });
+}
+const notLate = (ctl, p) => {
+  if (ctl.late) throw Object.assign(new Error(`${path.basename(p)} was not saved: the disk answered too late`), { code: 'ESLOW', path: p });
+};
+const KEEP_OLD = 64 * 1024 * 1024;           // in-place: the old contents kept to put back, up to this size
+async function writeSafe(p, target, buf, ctl) {
   let st = null;
   try { st = await fs.promises.stat(target); } catch (err) { if (err.code !== 'ENOENT') throw withPath(err, p); }
   if (st) {
@@ -491,29 +608,62 @@ async function writeSafe(p, buf) {
   }
   const mine = !st || !process.getuid || st.uid === process.getuid();
   if (!st || (st.nlink <= 1 && mine)) {
-    if (await replaceWith(p, target, st, buf)) return saved(p, buf);
+    if (await replaceWith(p, target, st, buf, ctl)) return saved(p, buf, ctl);
   }
-  await writeInPlace(p, target, st, buf);
-  return saved(p, buf);
+  await writeInPlace(p, target, st, buf, ctl);
+  return saved(p, buf, ctl);
 }
+// temporary files: short names (any file name fits beside them), this
+// program's own, and those a crash left behind are removed
+let tmpCount = 0;
+const TMP_NAME = /^\.msxtrack-(\d+)-\d+\.tmp$/;
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } };
+async function cleanTemps(dir) {
+  try {
+    for (const n of await fs.promises.readdir(dir)) {
+      const m = TMP_NAME.exec(n);
+      if (!m || Number(m[1]) === process.pid || alive(Number(m[1]))) continue;
+      const f = path.join(dir, n);
+      const st = await fs.promises.lstat(f);
+      if (st.isFile() && (!process.getuid || st.uid === process.getuid())) await fs.promises.rm(f, { force: true });
+    }
+  } catch { /* not important */ }
+}
+// the ACLs and extended attributes (labels, tags) of the old file onto the new one
+const copyAttributes = (from, to) => new Promise((done) => {
+  if (process.platform !== 'linux') { done(); return; }
+  execFile('cp', ['--attributes-only', '--no-dereference', '--preserve=mode,xattr', from, to], { timeout: 10000 }, () => done());
+});
 // a new file beside it, renamed over it; false: it can't be done here (a folder
-// that is read-only), so the file is written in place
-async function replaceWith(p, target, st, buf) {
-  const tmp = path.join(path.dirname(target), `.${path.basename(target).slice(0, 180)}.${process.pid}-${Date.now().toString(36)}.tmp`);
+// that is read-only, no room for a second copy), so the file is written in place
+async function replaceWith(p, target, st, buf, ctl) {
+  const dir = path.dirname(target);
+  await cleanTemps(dir);
+  const tmp = path.join(dir, `.msxtrack-${process.pid}-${++tmpCount}.tmp`);
   let fh;
   try { fh = await fs.promises.open(tmp, 'wx', st ? st.mode & 0o7777 : 0o666); } catch (err) {
-    if (st && ['EACCES', 'EPERM'].includes(err.code)) return false;
+    if (st && ['EACCES', 'EPERM', 'ENOSPC', 'EDQUOT'].includes(err.code)) return false;
     throw withPath(err, p);
   }
   try {
-    await writeAll(fh, buf);
+    try { await writeAll(fh, buf); } catch (err) {
+      if (st && ['ENOSPC', 'EDQUOT'].includes(err.code)) {
+        await fh.close().catch(() => {});
+        fh = null;
+        await fs.promises.rm(tmp, { force: true });
+        return false;
+      }
+      throw err;
+    }
     if (st) {
+      await copyAttributes(target, tmp);
       await fh.chmod(st.mode & 0o7777).catch(() => {});
       if (process.getuid) await fh.chown(st.uid, st.gid).catch(() => {});
     }
     await fh.sync();
     await fh.close();
     fh = null;
+    notLate(ctl, p);
     try { await fs.promises.rename(tmp, target); } catch (err) {
       if (st && ['EACCES', 'EPERM', 'EBUSY'].includes(err.code)) { await fs.promises.rm(tmp, { force: true }); return false; }
       throw err;
@@ -524,14 +674,15 @@ async function replaceWith(p, target, st, buf) {
     throw withPath(err, p);
   }
   // the folder's new entry to disk too
-  try { const d = await fs.promises.open(path.dirname(target), 'r'); await d.sync().catch(() => {}); await d.close(); } catch { /* not on every system */ }
+  try { const d = await fs.promises.open(dir, 'r'); await d.sync().catch(() => {}); await d.close(); } catch { /* not on every system */ }
   return true;
 }
-async function writeInPlace(p, target, st, buf) {
+async function writeInPlace(p, target, st, buf, ctl) {
   // room for it? (then the write does not stop half way)
   const free = await fs.promises.statfs?.(path.dirname(target)).catch(() => null);
   if (free && buf.length - (st?.size || 0) > free.bavail * free.bsize) throw Object.assign(new Error('disk full'), { code: 'ENOSPC', path: p });
   const old = st && st.size <= KEEP_OLD ? (await readPlain(target, KEEP_OLD)).data : null;
+  notLate(ctl, p);
   let fh;
   try { fh = await fs.promises.open(target, st ? fs.constants.O_RDWR | NONBLOCK : 'wx'); } catch (err) { throw withPath(err, p); }
   try {
@@ -546,8 +697,14 @@ async function writeInPlace(p, target, st, buf) {
     throw withPath(err, p);
   } finally { await fh?.close(); }
 }
-function saved(p, buf) {
-  known.set(p, { mtimeMs: mtime(p), hash: sha(buf) });
+function saved(p, buf, ctl) {
+  const k = { mtimeMs: mtime(p), hash: sha(buf) };
+  known.set(p, k);
+  if (ctl?.late) {
+    // the user was told it was not saved
+    if (Object.hasOwn(state.files, p)) { state.files[p] = k; saveState(); }
+    notice(`${path.basename(p)} was saved after all (the disk answered late)`);
+  }
   // the autosave (localStorage) goes to disk with it
   session.defaultSession.flushStorageData();
 }
@@ -596,8 +753,10 @@ async function saveDialog(name, kind, dir = null) {
   // (a name that is only the extension would be a hidden file with no name)
   const withExt = (n) => (n.toLowerCase() === `.${ext}` ? `song.${ext}` : n.toLowerCase().endsWith(`.${ext}`) ? n : `${n}.${ext}`);
   // (no leading dots: a hidden file; at most 200 bytes, as file systems allow 255)
-  let base = path.basename(String(name || '')).replace(NAME_JUNK, '').trim().replace(/^\.+/, '');
-  while (Buffer.byteLength(base) > 200) base = [...base].slice(0, -1).join('');
+  let base = path.basename(String(name || '').slice(-2000)).replace(NAME_JUNK, '').trim().replace(/^\.+/, '');
+  const chars = [...base];
+  for (let bytes = Buffer.byteLength(base); bytes > 200;) bytes -= Buffer.byteLength(chars.pop());
+  base = chars.join('');
   base = withExt(base.replace(new RegExp(`\\.${ext}$`, 'i'), '') || 'song');
   for (;;) {
     popupOpens();
@@ -624,8 +783,10 @@ async function saveDialog(name, kind, dir = null) {
   }
 }
 
+const tooBig = () => new Error('The song is too big to save (over 64 MB)');
 handle('save-file', async ({ name, data, kind } = {}) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
+  if (kind === 'mtk' && data.length > MAX_SONG) throw tooBig();
   const g = generation;
   const p = await saveDialog(name, kind);
   if (!p) return null;
@@ -643,6 +804,7 @@ handle('save-file', async ({ name, data, kind } = {}) => {
 // it was opened or saved here is not replaced without asking.
 handle('write-file', async (p, data) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
+  if (data.length > MAX_SONG) throw tooBig();
   if (typeof p !== 'string' || !allowed.has(p)) {
     const ok = typeof p === 'string' && path.isAbsolute(p) && /\.mtk$/i.test(p);
     p = await saveDialog(ok ? path.basename(p) : 'song.mtk', 'mtk', ok ? path.dirname(p) : null);
@@ -679,14 +841,16 @@ handle('set-current', (p) => {
 // changes in the window, such a file is not overwritten without the Save
 // dialog; otherwise the page opens the file as it is now.
 handle('last-file', async (p, unsaved) => {
-  if (typeof p !== 'string') return null;
+  if (typeof p !== 'string' || !path.isAbsolute(p) || !/\.mtk$/i.test(p)) return null;
   const c = Object.hasOwn(state.files, p) ? state.files[p]
     : state.current?.path === p && state.current.mtimeMs ? state.current : null;     // (a state file of an older version)
-  if (!c || !fs.existsSync(p)) return null;
-  const f = await fileResult(p);
-  const changed = c.hash ? sha(f.data) !== c.hash : Math.abs(known.get(p).mtimeMs - c.mtimeMs) > 1;
-  if (!unsaved || !changed) allowed.add(p);
-  if (unsaved && changed) known.set(p, { mtimeMs: c.mtimeMs, hash: c.hash || null });    // a later Save asks before replacing it
+  if (!c) return null;
+  let f;
+  try { f = await fileResult(p); } catch (err) { if (err.code === 'ENOENT') return null; throw err; }
+  const changed = typeof c.hash === 'string' ? sha(f.data) !== c.hash : Math.abs(known.get(p).mtimeMs - Number(c.mtimeMs)) > 1;
+  allowed.add(p);
+  // a later Save asks before replacing it
+  if (unsaved && changed) known.set(p, { mtimeMs: Number(c.mtimeMs) || 0, hash: typeof c.hash === 'string' ? c.hash : null });
   return { ...f, changed };
 });
 
@@ -722,7 +886,7 @@ handle('edit', (cmd) => {
 handle('ready', () => {
   pageReady = true;
   closing = false;
-  if (process.env.MSXDESK_SMOKE === '1') { process.stdout.write('MSXDESK READY\n'); allowClose = true; app.quit(); }   // check-release.cjs
+  if (process.env.MSXDESK_SMOKE === '1') { try { process.stdout.write('MSXDESK READY\n'); } catch { /* nobody reads it */ } allowClose = true; app.quit(); }   // check-release.cjs
   while (notices.length) win.webContents.send('notice', notices.shift());
   while (pending.length) win.webContents.send('open-path', ...pending.shift());
 });
@@ -747,20 +911,35 @@ app.whenReady().then(() => {
   menu();
   openPaths(songArgs(process.argv, process.cwd()));
   createWindow();
-  process.on('SIGTERM', ended);
+  // (registered once the program has started: Electron's own handlers, which
+  // would close the window as Exit does, are set up before)
+  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, ended);
+  // temporary files a crash left beside the last songs
+  const dirs = new Set([state.lastDir, ...Object.keys(state.files).map((p) => path.dirname(p))].filter(Boolean));
+  for (const d of [...dirs].slice(-5)) cleanTemps(d);
 });
 app.on('window-all-closed', () => app.quit());
-// (registered once the program has started: Electron's own handler, which
-// would close the window as Exit does, is set up before)
-// the system asks the program to end (logging out, shutting down): no question
-// that nobody may answer; the page keeps the song in its autosave, which
-// the next start brings back (with its changes still to save)
-function ended() {
-  if (!win || win.isDestroyed() || !pageReady) { app.quit(); return; }
-  win.webContents.send('autosave-now');
-  setTimeout(() => {
-    session.defaultSession.flushStorageData();
-    allowClose = true;
-    setTimeout(() => app.quit(), 200);
-  }, 300);
+// the system asks the program to end (logging out, shutting down, the
+// terminal closed): no question that nobody may answer. Saves under way
+// finish first; the page keeps the song in its autosave, which the next
+// start brings back (with its changes still to save). A page that hangs does
+// not keep the program running.
+let ending = false;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function ended() {
+  if (ending) return;
+  ending = true;
+  setTimeout(() => app.exit(0), 15000).unref?.();
+  await Promise.race([Promise.allSettled([...writing.values()]), wait(10000)]);
+  if (win && !win.isDestroyed() && pageReady && !hung) {
+    win.webContents.send('autosave-now');
+    await wait(300);
+  }
+  keepBounds();
+  session.defaultSession.flushStorageData();
+  allowClose = true;
+  await wait(200);
+  // (close() would wait for the page's unload handlers)
+  if (win && !win.isDestroyed()) win.destroy();
+  app.quit();
 }

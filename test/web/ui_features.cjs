@@ -34,7 +34,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   const [d] = await Promise.all([page.waitForEvent('download'), page.click('#exp-go')]);
   const midPath = path.join(outDir, 'demo.mid');
   await d.saveAs(midPath);
-  await page.click('#dlg-export button[value=cancel]');
+  await page.click('#dlg-export button[data-close]');
   const mid = fs.readFileSync(midPath);
   check('export .mid: a type 1 MIDI file', mid.toString('latin1', 0, 4) === 'MThd' && mid[9] === 1, `${mid.length} bytes`);
   const demoNotes = await ev(() => { const s = window.msxtrack.app.song; let n = 0; for (let i = 0; i < s.length; i++) for (let r = 0; r < s.patlen; r++) for (let v = 0; v < 3; v++) { const c = s.getCell(s.order(i), r, v); if (c.note && c.note < 97) n++; } return n; });

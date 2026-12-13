@@ -200,7 +200,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
     const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#exp-go')]);
     const p = path.join(outDir, `ui_test.${fmt}`);
     await d.saveAs(p);
-    await page.click('#dlg-export button[value=cancel]');
+    await page.click('#dlg-export button[data-close]');
     return p;
   };
   const romf = await exportAs('rom');

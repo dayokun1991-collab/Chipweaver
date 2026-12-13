@@ -75,7 +75,8 @@ $('sfx-panel').addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key >= '1' && e.key <= '8') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) fire(+e.key - 1); }
   else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); $('btn-sfx').focus(); }
-  else if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); togglePlay(); }
+  // (Space on one of its buttons reached with Tab presses that button)
+  else if (e.key === ' ' && !(e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible'))) { e.preventDefault(); e.stopPropagation(); togglePlay(); }
 });
 
 function onLevels(m) {
