@@ -399,10 +399,14 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
   (Ctrl+S) writes back into the song's own file (a name that doesn't end
   in `.mtk` gets it), and the window title shows the file with a • while
   it has unsaved changes. The program asks before replacing an existing
-  file, and before Save replaces a file another program changed meanwhile.
-  It writes into the file itself, so symlinks, hard links, permissions and
-  read-only files are respected; if a save fails part way, the old
-  contents are put back.
+  file, and before Save replaces a file another program changed meanwhile
+  (by its contents, not only its time). A save writes a new file beside
+  the old one and then puts it in its place, keeping its permissions, so
+  a crash or a full disk leaves the old file as it was; symlinks keep
+  pointing at it, and read-only files are not replaced. A file with hard
+  links, or in a folder you can't write to, is written in place (its old
+  contents put back if that fails). Devices and pipes named like a song
+  are refused.
 * a **File / Edit / View / Help** menu; Edit works on text fields and on
   the tracker's and piano roll's notes, and a right-click in a text field
   shows Cut / Copy / Paste. Help → About shows the versions and opens the
@@ -418,7 +422,10 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
   the program was closed, it opens as it is now (with unsaved changes kept,
   Save then asks before replacing the newer file)
 * sound, MIDI keyboards and the autosave as in Chrome. If the page crashes,
-  a message offers to reload it (the autosave is a moment old).
+  a message offers to reload it (the autosave is a moment old). When the
+  system ends the program (logging out), it keeps the song in the autosave
+  without asking, and the next start brings it back with its changes.
+* zoom with Ctrl and + / − / 0 on any keyboard layout, or the keypad
 
 The page reaches the computer only through `desktop/preload.cjs`: it can
 read and write only files you picked in a dialog, dropped or opened from
@@ -437,7 +444,7 @@ npm install                 # Electron and electron-builder (development only)
 npm start                   # run it from the repository (uses ../web)
 npm run dist                # installers in desktop/dist: NSIS (Windows), DMG (macOS), AppImage (Linux)
 npm run dist:dir            # just the unpacked program, e.g. for a Steam depot
-npm run check:release       # checks the fuses of dist/linux-unpacked
+npm run check:release       # checks dist/linux-unpacked (fuses, switches, it starts) and the AppImage
 npm run dist:test           # a test build in desktop/dist-test that Playwright can drive
 xvfb-run -a npm test        # drives the app with Playwright (needs the "playwright" package);
                             # MSXDESK_EXE=dist-test/linux-unpacked/msxtrack-studio for the test build

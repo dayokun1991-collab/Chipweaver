@@ -17,6 +17,15 @@ export const PIANO = {
   KeyY: 21, Digit7: 22, KeyU: 23, KeyI: 24, Digit9: 25, KeyO: 26, Digit0: 27, KeyP: 28,
 };
 
+// the letter of a shortcut key (Ctrl+C, Ctrl+Z…) on any keyboard layout: on
+// a Russian or Greek one the key gives no Latin letter, so its place does
+export function keyOf(e) {
+  const k = e.key || '';
+  if (/^[a-z]$/i.test(k)) return k.toLowerCase();
+  const m = /^Key([A-Z])$/.exec(e.code || '');
+  return m && k.length === 1 && !/[\x20-\x7e]/.test(k) ? m[1].toLowerCase() : k;
+}
+
 export const app = {
   song: new Song(),
   pat: 0,                      // the pattern being edited
@@ -33,6 +42,7 @@ export const app = {
   rack: [],                    // channel rack: [{ ins, voice, note }]
   undo: [], redo: [],
   saved: true,
+  changes: 0,                  // counts the song's changes (a save knows if it was changed meanwhile)
   clipTrack: null, clipPattern: null, clipIns: null,
   shownStep: -1,
   insUi: 'classic',      // channel settings style: 'classic' or 'knobs'
@@ -196,6 +206,7 @@ let changedTimer = 0;
 export function songChanged() {
   audio.send({ type: 'song', data: app.song.data });
   app.saved = false;
+  app.changes++;
   updateTitle();
   autosave();
   // views that sum up the song (its length) catch up once the edits pause
@@ -244,11 +255,12 @@ export function undoRedo(redo) {
 export function loadSong(song, label, rack = null, opts = {}) {
   stop();
   app.song = song;
+  app.changes++;
   app.undo.length = 0;
   app.redo.length = 0;
   app.ord = 0; app.row = 0;
   app.pat = song.order(0);
-  app.saved = true;
+  app.saved = opts.saved ?? true;            // (false: a song with changes to save, such as a MIDI import)
   app.filePath = opts.path || null;          // desktop: the .MTK file it came from (Save writes there)
   // the song as in its file (for "Don't Save"); none for a song not from a file
   app.cleanMTK = 'clean' in opts ? opts.clean : (opts.path ? song.toMTK({ sounds: true }) : null);
@@ -260,7 +272,7 @@ export function loadSong(song, label, rack = null, opts = {}) {
   if (app.scc) sccDefaults(song);            // (does nothing when it has SCC sounds)
   if (!app.scc && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
   audio.send({ type: 'song', data: song.data });
-  autosave();
+  saveNow();                                 // (the autosave and the desktop's song file agree at once)
   saveUI();
   renderAll();
   updateTitle();

@@ -3,8 +3,7 @@ import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
-  play, stop, isSccIns, insLabel, selectIns,
-} from '../core.js';
+  play, stop, isSccIns, insLabel, selectIns, keyOf } from '../core.js';
 
 const grid = $('grid');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
@@ -288,7 +287,7 @@ export function noteFromCode(code) {
 
 // keys while the tracker grid has the focus; returns true when used
 export function trackerKey(e, held, setIns) {
-  const mod = e.ctrlKey || e.metaKey, k = e.key, len = app.song.patlen;
+  const mod = e.ctrlKey || e.metaKey, k = keyOf(e), len = app.song.patlen;
   if (mod && (k === 'c' || k === 'C')) { copy(e.shiftKey, false); return true; }
   if (mod && (k === 'x' || k === 'X')) { copy(e.shiftKey, true); return true; }
   if (mod && (k === 'v' || k === 'V')) { paste(e.shiftKey); return true; }
@@ -308,7 +307,7 @@ export function trackerKey(e, held, setIns) {
       app.ch = n; app.col = 0; updateCursor(); return true;
     }
     // like the cartridge: RETURN plays/stops from this position, SHIFT+RETURN from this row
-    case 'Enter': if (app.playing) stop(); else play(e.shiftKey); return true;
+    case 'Enter': if (e.repeat) return true; if (app.playing) stop(); else play(e.shiftKey); return true;
     case 'Delete': clearField(); return true;
     case 'Backspace': shiftTrack(-1); return true;
     case 'Insert': shiftTrack(1); return true;

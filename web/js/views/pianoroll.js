@@ -3,8 +3,7 @@
 // editor writes note-offs to give notes their length.
 import { noteName, NOTE_OFF, clamp } from '../mtk.js';
 import {
-  app, $, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, isSccVoice, insForVoice, VOICE_NAMES, isSccIns, selectIns,
-} from '../core.js';
+  app, $, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, isSccVoice, insForVoice, VOICE_NAMES, isSccIns, selectIns, keyOf } from '../core.js';
 
 const CW = 22, RH = 12, KW = 52, NOTES = 96;
 const scroller = $('pr-scroll'), gridCv = $('pr-grid'), keysCv = $('pr-keys');
@@ -465,7 +464,7 @@ gridCv.addEventListener('contextmenu', (e) => {
 });
 
 gridCv.addEventListener('keydown', (e) => {
-  const mod = e.ctrlKey || e.metaKey, k = e.key;
+  const mod = e.ctrlKey || e.metaKey, k = keyOf(e);
   const done = () => { e.preventDefault(); e.stopPropagation(); };
   if (k === 'Delete' || k === 'Backspace') { done(); deleteSel(); return; }
   if (mod && (k === 'a' || k === 'A')) { done(); select(voiceNotes(app.pat, app.rollVoice).map((n) => n.row)); draw(); return; }

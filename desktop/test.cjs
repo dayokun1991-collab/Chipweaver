@@ -7,7 +7,7 @@ const { _electron: electron } = require('playwright');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
 let fails = 0;
@@ -175,12 +175,14 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   await page.waitForFunction(() => window.msxtrack.app.clipTrack, null, { timeout: 3000 }).catch(() => {});
   check('Edit → Copy copies the tracker track', await ev(() => !!window.msxtrack.app.clipTrack));
   // Ctrl+- / Ctrl+= in the tracker are left to the window's zoom
-  const zoomKeys = await ev(() => ['-', '=', '+'].map((key) => {
-    const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
-    document.getElementById('grid').dispatchEvent(e);
-    return e.defaultPrevented;
-  }));
-  check('the tracker leaves Ctrl+-/=/+ to the zoom', zoomKeys.every((x) => !x), JSON.stringify(zoomKeys));
+  const step0 = await ev(() => window.msxtrack.app.step);
+  const zoomKeys = [];
+  for (const key of ['=', '+', '-', '-']) {
+    await ev((k) => document.getElementById('grid').dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true, bubbles: true, cancelable: true })), key);
+    await page.waitForTimeout(150);
+    zoomKeys.push(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel()));
+  }
+  check('Ctrl+-/=/+ in the tracker zoom the window, not the step', (await ev(() => window.msxtrack.app.step)) === step0 && zoomKeys.join() === '0.5,1,0.5,0', JSON.stringify(zoomKeys));
   await page.click('#tab-rack');
 
   // New with unsaved changes: Don't Save gives an untitled song
@@ -331,7 +333,7 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   await page.waitForTimeout(800);
   check('two saves at once do not fail', !/Not saved/.test(await status(page)) && fs.readFileSync(real).includes(Buffer.from('TWICE')), await status(page));
   // changed by another program while open here: Save asks (Cancel keeps it)
-  fs.utimesSync(real, new Date(), new Date(Date.now() + 120000));
+  fs.writeFileSync(real, Buffer.concat([fs.readFileSync(real), Buffer.from('OTHER PROGRAM')]));
   await edit('MINE');
   await stub(app, 'showMessageBox', { response: 2 });
   await menu(app, 'save');
@@ -443,6 +445,116 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   check('Edit → Copy copies text selected on the page', copied !== 'BEFORE' && copied.length > 0, copied.slice(0, 40));
 
+  // ---- round 3 ----
+  const wcDo = (fn) => app.evaluate(({ BrowserWindow }, f) => { const wc = BrowserWindow.getAllWindows()[0].webContents; return eval(f)(wc); }, fn.toString());
+  const key = (type, keyCode, modifiers = []) => wcDo(`(wc) => wc.sendInputEvent(${JSON.stringify({ type, keyCode, modifiers })})`);
+  // a note held through a zoom key still gets its key-up (no stuck note)
+  await page.click('#tab-rack').catch(() => {});
+  await ev(() => { window.ups = []; document.addEventListener('keyup', (e) => window.ups.push(e.code)); document.activeElement?.blur(); });
+  await key('keyDown', 'Q');
+  await key('keyDown', '=', ['control']); await key('keyUp', '=', ['control']);
+  await key('keyDown', 'Plus', ['control']); await key('keyUp', 'Plus', ['control']);     // the + key (German layout)
+  await key('keyUp', 'Q');
+  await page.waitForTimeout(300);
+  const ups = await ev(() => window.ups);
+  check('a note held through Ctrl+= still gets its key-up', ups.includes('KeyQ'), JSON.stringify(ups));
+  check('... and Ctrl++ zooms too', (await zoom()) >= 1, await zoom());
+  await key('keyDown', '0', ['control']); await key('keyUp', '0', ['control']);
+  await page.waitForTimeout(200);
+  check('Ctrl+0 zooms back to 100 %', (await zoom()) === 0, await zoom());
+  // a native popup while a note is held: the page lets go of it
+  await ev(() => { window.offs = 0; const a = window.msxtrack.audio, s = a.send.bind(a); a.send = (m) => { if (m.type === 'jamoff') window.offs++; return s(m); }; });
+  await key('keyDown', 'W');
+  await page.waitForTimeout(200);
+  await stub(app, 'showMessageBox', { response: 0 });
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((m) => /Help/.test(m.label)).submenu.items.find((i) => /About/.test(i.label)).click());
+  await page.waitForTimeout(300);
+  check('a dialog opening while a note is held lets go of it', (await ev(() => window.offs)) > 0, await ev(() => window.offs));
+  await key('keyUp', 'W');
+  // Ctrl+C on a Russian keyboard (the key gives "с") copies in the tracker
+  await page.click('#tab-tracker').catch(() => {});
+  await ev(() => import('./js/views/tracker.js').then(({ grid }) => {
+    window.msxtrack.app.clipTrack = null;
+    grid.focus();
+    grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'с', code: 'KeyC', ctrlKey: true, bubbles: true, cancelable: true }));
+  }));
+  check('Ctrl+C on a Russian layout copies the track', await ev(() => !!window.msxtrack.app.clipTrack));
+  // Edit → Copy with the tracker in use copies its notes, not old page text
+  await ev(() => { const el = document.getElementById('song-info'); el.textContent ||= 'song info'; window.getSelection().selectAllChildren(el); window.msxtrack.app.clipTrack = null; });
+  await ev(() => import('./js/views/tracker.js').then(({ grid }) => grid.focus()));
+  await app.evaluate(({ clipboard }) => clipboard.writeText('BEFORE'));
+  await menu(app, 'copy');
+  await page.waitForTimeout(300);
+  check('Edit → Copy in the tracker copies notes, not old page text', (await ev(() => !!window.msxtrack.app.clipTrack)) && (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'BEFORE');
+
+  // reading: a device or pipe named like a song is refused, at once
+  fs.symlinkSync('/dev/zero', path.join(sub, 'zero.mtk'));
+  await second(path.join(sub, 'zero.mtk'), sub);
+  await page.waitForFunction(() => /not a file/.test(document.getElementById('status').textContent), null, { timeout: 8000 }).catch(() => {});
+  check('a .mtk that is a device is refused', /not a file/.test(await status(page)), await status(page));
+  if (process.platform !== 'win32' && spawnSync('mkfifo', [path.join(sub, 'pipe.mtk')]).status === 0) {
+    await second(path.join(sub, 'pipe.mtk'), sub);
+    await page.waitForFunction(() => /pipe\.mtk[^]*not a file|not a file[^]*pipe\.mtk/.test(document.getElementById('status').textContent), null, { timeout: 8000 }).catch(() => {});
+    check('... and a pipe, without hanging', /not a file/.test(await status(page)), await status(page));
+  }
+  // saving: names and links
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(sub, '.mtk') });
+  await menu(app, 'saveAs');
+  await page.waitForTimeout(800);
+  check('a name of just ".mtk" is saved as song.mtk', fs.existsSync(path.join(sub, 'song.mtk')) && !fs.existsSync(path.join(sub, '.mtk')));
+  fs.symlinkSync(path.join(sub, 'made.mtk'), path.join(sub, 'dangling.mtk'));
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(sub, 'dangling.mtk') });
+  await menu(app, 'saveAs');
+  await page.waitForTimeout(800);
+  check('Save onto a link to a file not there yet makes the file', fs.existsSync(path.join(sub, 'made.mtk')) && fs.lstatSync(path.join(sub, 'dangling.mtk')).isSymbolicLink(), await status(page));
+  check('... and leaves no temporary file', !fs.readdirSync(sub).some((f) => f.endsWith('.tmp')), fs.readdirSync(sub).join(','));
+  await app.evaluate(({ dialog }) => { const f = dialog.showSaveDialog; dialog.showSaveDialog = async (w, o) => { globalThis.lastSave = o; return { canceled: true }; }; });
+  await ev(() => window.msxdesk.saveFile({ name: 'a​b؜c﻿ d\u0085', data: new Uint8Array(3), kind: 'mtk' }).catch(() => {}));
+  check('invisible characters leave suggested names', path.basename((await app.evaluate(() => globalThis.lastSave))?.defaultPath || '') === 'abcd.mtk', (await app.evaluate(() => globalThis.lastSave))?.defaultPath);
+  // a file changed elsewhere with the same time on disk (coarse file times) is noticed
+  const coarse = path.join(sub, 'dangling.mtk');         // (the song's file now, through its link)
+  await edit('COARSE');
+  await saveNow();
+  await page.waitForTimeout(300);
+  const t = fs.statSync(coarse).mtime;
+  fs.writeFileSync(coarse, Buffer.concat([fs.readFileSync(coarse), Buffer.from('ELSEWHERE')]));
+  fs.utimesSync(coarse, t, t);
+  await edit('COARSE2');
+  await stub(app, 'showMessageBox', { response: 2 });
+  await menu(app, 'save');
+  for (let i = 0; i < 50 && !(await calls(app, 'showMessageBox')); i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(300);
+  check('a change elsewhere is noticed with the same file time', (await calls(app, 'showMessageBox')) === 1 && fs.readFileSync(coarse).includes(Buffer.from('ELSEWHERE')),
+    `${await calls(app, 'showMessageBox')} ${await status(page)} ${await ev(() => window.msxtrack.app.filePath)}`);
+  // an edit made while a save is under way stays to be saved
+  await app.evaluate(({ dialog }) => { dialog.showSaveDialog = () => new Promise((r) => { globalThis.saveAnswer = r; }); });
+  await menu(app, 'saveAs');
+  await page.waitForTimeout(300);
+  await edit('DURING');
+  await app.evaluate((_e, f) => globalThis.saveAnswer({ canceled: false, filePath: f }), path.join(sub, 'during.mtk'));
+  await page.waitForTimeout(800);
+  check('an edit made during a save keeps the song unsaved', fs.existsSync(path.join(sub, 'during.mtk')) && (await ev(() => window.msxtrack.app.saved)) === false, await status(page));
+  // a full disk: the old file stays as it was, and the save says so (root: a small tmpfs)
+  const small = path.join(tmp, 'small');
+  fs.mkdirSync(small);
+  if (process.getuid?.() === 0 && spawnSync('mount', ['-t', 'tmpfs', '-o', 'size=64k', 'tmpfs', small]).status === 0) {
+    const full = path.join(small, 'full.mtk');
+    fs.writeFileSync(full, 'OLD SONG');
+    fs.writeFileSync(path.join(small, 'filler'), Buffer.alloc(56 * 1024));
+    await stub(app, 'showMessageBox', { response: 0 });
+    await stub(app, 'showSaveDialog', { canceled: false, filePath: full });
+    await ev(() => import('./js/core.js').then((m) => { const s = window.msxtrack.app.song; for (let p = 0; p < 40; p++) s.setCell(p, 0, 0, { note: 1, ins: 1 }); s.name = 'BIG'; m.songChanged(); }));
+    await menu(app, 'saveAs');
+    await page.waitForFunction(() => /Not saved/.test(document.getElementById('status').textContent), null, { timeout: 8000 }).catch(() => {});
+    check('a full disk: the save fails and says so', /full/.test(await status(page)), await status(page));
+    check('... the old file is as it was', fs.readFileSync(full, 'utf8') === 'OLD SONG');
+    await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(small, 'new.mtk') });
+    await menu(app, 'saveAs');
+    await page.waitForTimeout(1000);
+    check('... and a new file is not left half written', !fs.existsSync(path.join(small, 'new.mtk')) && fs.readdirSync(small).length === 2, fs.readdirSync(small).join(','));
+    spawnSync('umount', [small]);
+  } else console.log('(full disk: needs root for a small tmpfs, not checked)');
+
   // the window stays on its own address (not a look-alike such as
   // msxtrack://studio.evil). Last: Playwright keeps waiting for the blocked
   // navigation, so this asks the main process.
@@ -450,6 +562,27 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   await page.waitForTimeout(800);
   const where = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript('location.href + " " + typeof window.msxdesk.saveFile'));
   check('the window cannot go to a look-alike address', where === 'msxtrack://studio/index.html function', where);
+  // ... and after that refused navigation it still opens songs from outside
+  // and asks before closing with changes
+  await second(path.join(sub, 'other.mtk'), sub);
+  await new Promise((r) => setTimeout(r, 1500));
+  const after = await inPage('document.title');
+  check('... and still opens songs from outside', after.startsWith('other.mtk'), after);
+  await inPage(`import('./js/core.js').then((m) => { window.msxtrack.app.song.name = 'AT THE END'; m.songChanged(); })`);
+  await app.evaluate(({ dialog }) => { globalThis.asked = 0; dialog.showMessageBox = async () => { globalThis.asked++; return { response: 2 }; }; });
+  await closeWin(app);
+  await new Promise((r) => setTimeout(r, 1000));
+  check('... and asks before closing with changes', (await app.evaluate(() => globalThis.asked)) === 1 && (await windows(app)) === 1);
+  // the system ends the program (SIGTERM, logging out): no question; the
+  // changes come back at the next start
+  const proc = app.process();
+  const ended = new Promise((r) => proc.once('exit', () => r(true)));
+  proc.kill('SIGTERM');
+  check('SIGTERM ends the program without a question', await Promise.race([ended, new Promise((r) => setTimeout(() => r(false), 8000))]));
+  await app.close().catch(() => {});
+  ({ app, page, errors } = await launch());
+  await page.waitForTimeout(800);
+  check('... and the changes come back at the next start', (await page.title()).startsWith('• other.mtk') && (await ev(() => window.msxtrack.app.song.name)) === 'AT THE END', await page.title());
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }); });
   await app.close().catch(() => {});
 

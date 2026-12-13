@@ -40,6 +40,13 @@
         "description": "MSXTRACK song",
         "mimeType": "application/x-msxtrack",
         "role": "Editor"
+      },
+      {
+        "ext": "rmi",
+        "name": "RIFF MIDI file",
+        "description": "RIFF MIDI file",
+        "mimeType": "audio/x-rmid",
+        "role": "Viewer"
       }
     ],
     "win": {

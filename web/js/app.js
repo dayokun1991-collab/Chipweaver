@@ -11,7 +11,7 @@ import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
   loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal, updateTitle,
-  commitField, fileName, songLabel, discardAutosave,
+  commitField, fileName, songLabel, discardAutosave, keyOf,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -153,26 +153,27 @@ setMidiVoice(previewVoice);
 
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
-  const mod = e.ctrlKey || e.metaKey, k = e.key;
+  const mod = e.ctrlKey || e.metaKey, k = keyOf(e);
   const fkeys = { F5: () => $('v-playlist').click(), F6: () => setView('rack'), F7: () => setView('roll'), F8: () => setView('tracker'), F9: () => $('v-mixer').click() };
   if (fkeys[k]) { e.preventDefault(); fkeys[k](); return; }
-  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(e.shiftKey && !!desk); return; }   // also from a text field
+  if (mod && k === 's') { e.preventDefault(); saveMTK(e.shiftKey && !!desk); return; }   // also from a text field
   // (a dropdown has no undo of its own: Ctrl+Z/Y there undo the song)
-  const listUndo = e.target.tagName === 'SELECT' && mod && /^[zZyY]$/.test(k);
+  const listUndo = e.target.tagName === 'SELECT' && mod && (k === 'z' || k === 'y');
   if (isTyping(e.target) && !listUndo) return;
-  if ((e.target.tagName === 'BUTTON' || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ')) return;
+  if (((e.target.tagName === 'BUTTON' && (e.target !== clicked || e.target.closest('dialog'))) || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ')) return;
 
-  if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); undoRedo(e.shiftKey); return; }
-  if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); undoRedo(true); return; }
-  if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); return; }   // not the whole page's text
+  if (mod && k === 'z') { e.preventDefault(); undoRedo(e.shiftKey); return; }
+  if (mod && k === 'y') { e.preventDefault(); undoRedo(true); return; }
+  if (mod && k === 'a') { e.preventDefault(); return; }   // not the whole page's text
   if (k === 'Escape') { stop(); return; }
-  if (k === ' ' && !mod) { e.preventDefault(); togglePlay(); return; }
+  // (a key held down repeats: play and record toggle once per press)
+  if (k === ' ' && !mod) { e.preventDefault(); if (!e.repeat) togglePlay(); return; }
   if (!mod && !e.altKey) {
     if (k === '[') { setOctave(app.octave - 1); return; }
     if (k === ']') { setOctave(app.octave + 1); return; }
     if (k === ',') { setIns(app.ins - 1); return; }
     if (k === '.') { setIns(app.ins + 1); return; }
-    if (e.code === 'Backquote') { setRec(!app.rec); return; }
+    if (e.code === 'Backquote') { if (!e.repeat) setRec(!app.rec); return; }
   }
   if (e.target === grid) {
     if (trackerKey(e, held, setIns)) e.preventDefault();
@@ -193,7 +194,14 @@ function release(code) {
   if (![...held.values()].includes(v)) jamOff(v);
 }
 document.addEventListener('keyup', (e) => release(e.code));
-window.addEventListener('blur', () => [...held.keys()].forEach(release));
+const releaseAll = () => [...held.keys()].forEach(release);
+window.addEventListener('blur', releaseAll);
+
+// a button just clicked with the mouse: Space and Enter go on playing (not
+// clicking it again); a button reached with the keyboard (Tab) takes them
+let clicked = null;
+document.addEventListener('pointerdown', (e) => { clicked = e.target.closest?.('button') || null; }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Tab') clicked = null; }, true);
 
 function setOctave(o) { app.octave = clamp(o, 1, 8); $('oct').textContent = app.octave; buildPiano(); }
 $('oct-dn').onclick = () => setOctave(app.octave - 1);
@@ -259,6 +267,7 @@ document.addEventListener('drop', async (e) => {
   if (e.defaultPrevented || !f) return;
   e.preventDefault();
   if (!/\.(mtk|mid|midi|rmi)$/i.test(f.name)) { showStatus('Drop a .mtk song or a MIDI file here to open it', 6000); return; }
+  if (busy() || document.querySelector('dialog[open]')) { showStatus(`${f.name} was not opened: finish what is open first`, 6000); return; }
   if (!await confirmDiscard()) return;
   try {
     if (desk) { const r = await desk.openDropped(f); openBytes(r.data, r.name, /\.mtk$/i.test(r.name) ? r.path : null); }
@@ -266,8 +275,12 @@ document.addEventListener('drop', async (e) => {
   } catch (err) { showStatus(`Could not open ${f.name}: ${err.message}`, 8000); }
 });
 
-function fileBase() {
-  return (app.song.name || 'song').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'song';
+// a question, a Save dialog or an export is under way: a song from outside
+// waits for it (see whenFree)
+function busy() { return app.asking || app.saving > 0; }
+
+function fileBase(song = app.song) {
+  return (song.name || 'song').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'song';
 }
 
 // hand a file to the user: a Save dialog on the desktop (resolves to the path,
@@ -291,7 +304,7 @@ async function download(blob, name) {
 async function saveMTK(as = false) {
   commitField();                             // a value still being typed counts
   const data = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });
-  const song = app.song;
+  const song = app.song, changes = app.changes;
   let where;
   try {
     if (desk && app.filePath && !as) {
@@ -305,6 +318,12 @@ async function saveMTK(as = false) {
     return false;
   }
   if (desk) { app.filePath = where; app.cleanMTK = data; }
+  if (app.changes !== changes) {             // changed while it was being saved: those changes are still to save
+    saveNow();
+    updateTitle();
+    showStatus(`Saved ${fileName(where) || 'the song'} – the changes made while saving are not in it yet`, 8000);
+    return false;
+  }
   app.saved = true;
   saveNow();
   updateTitle();
@@ -362,6 +381,9 @@ $('exp-go').addEventListener('click', async (e) => {
   prog.hidden = false;
   prog.value = 0;
   $('exp-msg').textContent = 'Playing the song…';
+  // the song being exported keeps its name (a song from outside waits)
+  const base = fileBase();
+  app.saving = (app.saving || 0) + 1;
   try {
     const onProgress = (v) => { prog.value = v; };
     const audioData = await renderSong(app.song.data, {
@@ -377,13 +399,14 @@ $('exp-go').addEventListener('click', async (e) => {
     } else blob = toWav(audioData);
     prog.value = 1;
     const secs = audioData.left.length / 44100;
-    if (!await download(blob, `${fileBase()}.${fmt}`)) { $('exp-msg').textContent = 'Not saved.'; return; }
+    if (!await download(blob, `${base}.${fmt}`)) { $('exp-msg').textContent = 'Not saved.'; return; }
     const rs = Math.round(secs);
     $('exp-msg').textContent = `Done: ${Math.floor(rs / 60)}:${String(rs % 60).padStart(2, '0')}, ${audioData.right ? 'stereo' : 'mono'}, ${(blob.size / 1024).toFixed(0)} KB.`
       + (audioData.cut ? ` The song is longer than ${MAX_SECONDS / 60} minutes: it was cut there, with a fade.` : '');
   } catch (err) {
     $('exp-msg').textContent = `Export failed: ${err.message}`;
   } finally {
+    app.saving--;
     btn.disabled = false;
   }
 });
@@ -399,6 +422,7 @@ window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
 }());
 
 // ---- the desktop app's menu, files opened from outside, and closing ----
+let startNote = '';                     // the note shown at the start (a file changed elsewhere…)
 if (desk) {
   document.documentElement.classList.add('desktop');
   // Edit menu: a text field's own command; else the tracker's or the piano
@@ -409,8 +433,10 @@ if (desk) {
     const dlg = document.querySelector('dialog[open]');
     const sel = window.getSelection();
     const text = sel && !sel.isCollapsed && sel.toString();
-    // text selected on the page (song info, status, Help): copy that
-    if (cmd === 'copy' && text) { desk.edit('copy'); return; }
+    // text selected on the page (song info, status, Help): copy that; not
+    // in the tracker or the piano roll (their notes)
+    const notes = el === grid || el?.tagName === 'CANVAS';
+    if (cmd === 'copy' && text && !notes) { desk.edit('copy'); return; }
     if (dlg) {                                 // one of the page's dialogs: its text
       if (cmd === 'selectAll') sel?.selectAllChildren(dlg);
       return;
@@ -440,8 +466,11 @@ if (desk) {
   const IN_DIALOG = new Set(['save', 'saveAs', ...EDIT]);
   // a question or a Save dialog is up: wait for it (a file opened from outside
   // meanwhile opens after it)
-  const busy = () => app.asking || app.saving > 0;
-  const whenFree = async () => { while (busy()) await new Promise((r) => setTimeout(r, 150)); };
+  // (and one of the page's dialogs: Export, a MIDI import)
+  const whenFree = async (name) => {
+    if (busy() || document.querySelector('dialog[open]')) showStatus(`${name} opens when you have finished here`, 6000);
+    while (busy() || document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 150));
+  };
   desk.onMenu((cmd) => {
     if (app.saving && !EDIT.has(cmd)) return;            // a Save dialog is up: that first
     if ((document.querySelector('dialog[open]') || app.asking) && !IN_DIALOG.has(cmd)) return;
@@ -449,7 +478,7 @@ if (desk) {
   });
   // a song double-clicked in the file manager, or given to a second launch
   desk.onOpenPath(async (path, more) => {
-    await whenFree();
+    await whenFree(fileName(path));
     if (!await confirmDiscard()) { showStatus(`${fileName(path)} was not opened`, 6000); return; }
     try {
       const f = await desk.readFile(path);
@@ -458,7 +487,21 @@ if (desk) {
     } catch (err) { showStatus(`Could not open ${fileName(path)}: ${err.message}`, 8000); }
   });
   // a song file from outside that can't be opened (not a song, not on this computer)
-  desk.onNotice((text) => showStatus(text, 8000));
+  // (with the note from the start, if that is still shown)
+  desk.onNotice((text) => showStatus(startNote ? `${startNote} · ${text}` : text, 10000));
+  desk.onReleaseKeys(releaseAll);
+  desk.onAutosave(() => { commitField(); saveUI(); saveNow(); });
+  // the zoom keys of every keyboard layout (Ctrl and =, + or − of the main
+  // keys or the keypad; Ctrl+0 back to 100 %), also in dialogs
+  window.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return;
+    const k = e.key, c = e.code;
+    const z = k === '=' || k === '+' || c === 'NumpadAdd' ? 1 : k === '-' || k === '_' || c === 'NumpadSubtract' ? -1
+      : k === '0' || c === 'Numpad0' || c === 'Digit0' ? 0 : null;
+    if (z === null) return;
+    e.preventDefault();
+    desk.zoom(z);
+  }, true);
   // closing the window: offer to save first ("Don't Save" also drops the autosave)
   desk.onCloseRequest(async () => {
     if (busy()) { desk.closeCancelled(); return; }      // a question or Save dialog is up: that one first
@@ -498,6 +541,9 @@ if (desk) {
   // the desktop: the song's file may have changed on disk since last time
   if (desk && path) {
     let disk = null;
+    // ("Don't Save" goes back to the file as it is, or else drops the autosave:
+    // not to the copy with the changes)
+    if (!saved) clean = null;
     try { disk = await desk.lastFile(path, !saved); } catch { /* unreadable: as missing */ }
     const name = fileName(path);
     if (!disk) {
@@ -518,10 +564,8 @@ if (desk) {
     } else clean = new Uint8Array(disk.data);
   }
   if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }
-  loadSong(song, null, rack, restored ? { scc: app.scc, path, ...(clean !== undefined ? { clean } : {}) } : {});
-  app.saved = saved;
-  updateTitle();
-  if (note) showStatus(note, 10000);
+  loadSong(song, null, rack, restored ? { scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : {});
+  if (note) { showStatus(note, 10000); startNote = note; setTimeout(() => { startNote = ''; }, 10000); }
   desk?.ready();                        // now it can take files opened from outside
   setMode(app.mode);
   setView(ui?.view && ['rack', 'roll', 'tracker'].includes(ui.view) ? ui.view : 'rack');

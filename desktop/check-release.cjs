@@ -1,6 +1,8 @@
 // Checks a release build (npm run dist:dir) for what Playwright can't drive:
 // the Electron fuses, no test-build flag, debugging switches refused in every
-// spelling, ELECTRON_RUN_AS_NODE ignored. Needs a display (xvfb-run on Linux).
+// spelling, ELECTRON_RUN_AS_NODE ignored; on Linux, the AppImage next to it
+// (if built): its desktop entry, and the same app inside. Needs a display
+// (xvfb-run on Linux).
 // usage: node check-release.cjs [dist/linux-unpacked/msxtrack-studio]
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
 const asar = require('@electron/asar');
@@ -31,17 +33,41 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   const run = (args, env = {}, timeout = 15000) => spawnSync(exe, [...args, `--user-data-dir=${tmp}`, '--no-sandbox'], {
     env: { ...process.env, ...env }, encoding: 'utf8', timeout,
   });
-  // the program starts and keeps running (stopped by the timeout)
-  const n = run(['-e', 'console.log("NODE"+(1+1))'], { ELECTRON_RUN_AS_NODE: '1' }, 8000);
-  check('ELECTRON_RUN_AS_NODE does not run Node code, the program starts instead', !/NODE2/.test(n.stdout || '') && n.error?.code === 'ETIMEDOUT',
+  // the program starts: its page says it is ready (MSXDESK_SMOKE: it then quits)
+  const smoke = { MSXDESK_SMOKE: '1' };
+  const s = run([], smoke, 60000);
+  check('the program starts and its page gets ready', /MSXDESK READY/.test(s.stdout || ''), `exit ${s.status} ${s.error?.code || ''}`);
+  const n = run(['-e', 'console.log("NODE"+(1+1))'], { ELECTRON_RUN_AS_NODE: '1', ...smoke }, 60000);
+  check('ELECTRON_RUN_AS_NODE does not run Node code, the program starts instead', !/NODE2/.test(n.stdout || '') && /MSXDESK READY/.test(n.stdout || ''),
     `exit ${n.status} ${n.error?.code || ''} ${(n.stdout || '').trim().slice(0, 40)}`);
-  for (const sw of ['remote-debugging-port=0', 'remote-debugging-pipe', 'remote-debugging-address=127.0.0.1', 'inspect', 'inspect=0', 'js-flags=--trace-gc', 'auto-open-devtools-for-tabs']) {
+  for (const sw of ['remote-debugging-port=0', 'remote-debugging-pipe', 'remote-debugging-io-pipes=3,4', 'remote-debugging-address=127.0.0.1',
+    'remote-allow-origins=*', 'inspect', 'inspect=0', 'inspect-brk', 'inspect-brk=0', 'inspect-port=0', 'inspect-publish-uid=http',
+    'js-flags=--trace-gc', 'auto-open-devtools-for-tabs']) {
     for (const dash of ['--', '-']) {
       const d = run([`${dash}${sw}`]);
       check(`${dash}${sw} is refused`, d.status === 1 && /debugging switches/.test(d.stderr || ''), `exit ${d.status}`);
     }
   }
   fs.rmSync(tmp, { recursive: true, force: true });
+
+  // the AppImage of the same build: its desktop entry starts it sandboxed and
+  // opens songs; the app inside is this one
+  const dist = path.resolve(path.dirname(exe), '..');
+  const img = process.platform === 'linux' && fs.existsSync(dist) ? fs.readdirSync(dist).find((f) => f.endsWith('.AppImage')) : null;
+  if (img) {
+    const x = fs.mkdtempSync(path.join(os.tmpdir(), 'msximg-'));
+    const e = spawnSync(path.join(dist, img), ['--appimage-extract'], { cwd: x, encoding: 'utf8', timeout: 120000 });
+    const root = path.join(x, 'squashfs-root');
+    const desk = fs.existsSync(root) ? fs.readdirSync(root).find((f) => f.endsWith('.desktop')) : null;
+    const entry = desk ? fs.readFileSync(path.join(root, desk), 'utf8') : '';
+    check(`${img}: has a desktop entry`, !!desk, `extract exit ${e.status}`);
+    check(`${img}: the desktop entry starts it sandboxed and opens songs`, /^Exec=AppRun %U$/m.test(entry) && !/no-sandbox/.test(entry),
+      (entry.match(/^Exec=.*$/m) || [''])[0]);
+    check(`${img}: the desktop entry is for songs and MIDI files`, /^MimeType=.*application\/x-msxtrack/m.test(entry) && /audio\/midi/.test(entry));
+    const inner = path.join(root, 'resources', 'app.asar');
+    check(`${img}: the app inside is the same`, fs.existsSync(inner) && fs.readFileSync(inner).equals(fs.readFileSync(path.join(res, 'app.asar'))));
+    fs.rmSync(x, { recursive: true, force: true });
+  } else console.log('(no AppImage next to this build: not checked)');
   console.log(`RESULT fails=${fails}`);
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

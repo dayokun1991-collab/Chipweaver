@@ -40,6 +40,12 @@ contextBridge.exposeInMainWorld('msxdesk', {
   onMenu: (fn) => on('menu', fn),
   onOpenPath: (fn) => on('open-path', fn),
   onNotice: (fn) => on('notice', fn),
+  // a native menu or dialog took the keyboard: let go of held notes
+  onReleaseKeys: (fn) => on('release-keys', fn),
+  // the program is being ended by the system: keep the song in the autosave now
+  onAutosave: (fn) => on('autosave-now', fn),
+  // the window's zoom: 0 back to 100 %, +1 / -1 a step
+  zoom: (d) => { call('zoom', d).catch(() => {}); },
   // the page answers at once (so the program knows it is alive), then asks
   onCloseRequest: (fn) => on('close-request', () => { call('close-ack'); fn(); }),
 });
