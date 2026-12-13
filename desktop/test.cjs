@@ -555,6 +555,10 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
     spawnSync('umount', [small]);
   } else console.log('(full disk: needs root for a small tmpfs, not checked)');
 
+  // (from here: "Save the changes?" is answered Don't Save)
+  await stub(app, 'showMessageBox', { response: 1 });
+  await ev(() => { window.msxtrack.app.saved = true; });
+
   // the window stays on its own address (not a look-alike such as
   // msxtrack://studio.evil). Last: Playwright keeps waiting for the blocked
   // navigation, so this asks the main process.
