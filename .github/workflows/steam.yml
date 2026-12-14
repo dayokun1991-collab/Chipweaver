@@ -95,7 +95,7 @@ jobs:
           # unsigned: an ad-hoc signature, which Apple silicon needs to start it at all
           if [ "$SIGNED" != true ]; then codesign --force --deep --sign - "$app"; fi
           codesign --verify --deep --strict --verbose=2 "$app"
-          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/MSXTRACK Studio"
+          lipo "$app/Contents/MacOS/MSXTRACK Studio" -verify_arch x86_64 arm64
       - name: Check the build (fuses, switches, it starts)
         working-directory: desktop
         shell: bash
