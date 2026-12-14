@@ -42,6 +42,13 @@
         "role": "Editor"
       },
       {
+        "ext": "ptk",
+        "name": "PC Engine song",
+        "description": "PC Engine song (MSXTRACK Studio)",
+        "mimeType": "application/x-msxtrack-pce",
+        "role": "Editor"
+      },
+      {
         "ext": "rmi",
         "name": "RIFF MIDI file",
         "description": "RIFF MIDI file",

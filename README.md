@@ -394,9 +394,9 @@ valid and that undo gets back to the start
 ### Systems
 
 The Studio is built to make music for more than one machine. The **System**
-list in the toolbar picks the one the song is for; for now the MSX is the
-only one (more are planned: the PC Engine, the NES, the Game Boy, the Sega
-Genesis and the PC's Sound Blaster). Choosing another system starts a new
+list in the toolbar picks the one the song is for: the **MSX** or the **PC
+Engine** (more are planned: the NES, the Game Boy, the Sega Genesis and the
+PC's Sound Blaster). Choosing another system starts a new
 song for it; the song and its system are remembered together. Opening a song
 file picks its system from the file itself. An autosave from a version with a
 system this one doesn't have is left alone (with a message) until you change
@@ -411,6 +411,21 @@ waveforms, the cartridge `.ROM` export) stay with the MSX, and are hidden for
 a system without them (`data-feature` in `index.html`). The example songs and
 MIDI import make MSX songs. The contract is
 documented in `web/js/systems/index.js` and `web/js/systems/audio.js`.
+
+**PC Engine** (TurboGrafx-16): the HuC6280's six voices, A–F. Every voice
+plays wavetable instruments: steps of volume, arpeggio, pitch sweep and a
+waveform (32 steps; the chip plays them with 5-bit samples), the same
+instrument editor and waveform editor as the MSX's SCC voices, and the same
+effects (8xx picks the waveform; 5xx–7xx, the MSX's hardware envelope, do
+nothing). Voices E and F can also play noise: the N flag on a step, with the
+step's wave number as the noise pitch. A new song starts with 12 wavetable
+sounds and three drums (kick, snare, hi-hat). Songs are `.PTK` files (an
+`.MTK` file with `PCETRK` at the start); the exports are MP3, WAV and VGM
+(HuC6280, VGM 1.61). The engine is the MSX one with every voice on the
+wavetable instruments (`web/js/systems/pce/`), so the notes have the same
+pitches: both machines run their sound chips at 3.58 MHz. `web/songs/demo.ptk`
+is made by `tools/make_pce_demo.mjs`. Not yet: the chip's sample (DDA) mode,
+its LFO, and a player for real PC Engine programs.
 
 ### Desktop version (`desktop/`)
 

@@ -336,7 +336,7 @@ export function loadSong(song, label, rack = null, opts = {}) {
   app.saved = opts.saved ?? true;            // (false: a song with changes to save, such as a MIDI import)
   app.filePath = opts.path || null;          // desktop: the .MTK file it came from (Save writes there)
   // the song as in its file (for "Don't Save"); none for a song not from a file
-  app.cleanMTK = 'clean' in opts ? opts.clean : (opts.path ? song.toMTK({ sounds: true }) : null);
+  app.cleanMTK = 'clean' in opts ? opts.clean : (opts.path ? app.system.cleanFile(song) : null);
   window.msxdesk?.setCurrent(app.filePath).catch(() => {});
   app.rack = rack || deriveRack(song);
   // the system's optional chips (the MSX's SCC: shown for a song that has SCC

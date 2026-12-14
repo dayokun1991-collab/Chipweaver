@@ -99,6 +99,30 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('demo.mtk'), null, { timeout: 5000 }).catch(() => {});
   check('Open loads the file from the dialog', (await ev(() => window.msxtrack.app.song.name)).trim() !== 'DESKTOP TEST' && (await page.title()).startsWith('demo.mtk'), await page.title());
 
+  // a PC Engine song (.ptk): opened, saved into its file, Save As adds .ptk
+  const pce = path.join(tmp, 'pce demo.ptk');
+  fs.copyFileSync(path.join(path.dirname(demo), 'demo.ptk'), pce);
+  await stub(app, 'showOpenDialog', { canceled: false, filePaths: [pce] });
+  await menu(app, 'open');
+  await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('.ptk'), null, { timeout: 5000 }).catch(() => {});
+  check('Open loads a PC Engine song (.ptk) as one', (await ev(() => window.msxtrack.app.system.id)) === 'pce' && (await page.title()).startsWith('pce demo.ptk'), await page.title());
+  await ev(() => { window.msxtrack.app.song.name = 'PCE SAVED'; });
+  await page.evaluate(() => import('./js/core.js').then((m) => m.songChanged()));
+  await stub(app, 'showSaveDialog', { canceled: true });
+  await menu(app, 'save');
+  await page.waitForFunction(() => window.msxtrack.app.saved, null, { timeout: 5000 }).catch(() => {});
+  const pb = fs.readFileSync(pce);
+  check('Save writes it back as a .ptk', pb.subarray(0, 6).toString() === 'PCETRK' && pb.includes(Buffer.from('PCE SAVED')) && (await calls(app, 'showSaveDialog')) === 0);
+  const pce2 = path.join(tmp, 'pce copy');
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: pce2 });
+  await menu(app, 'saveAs');
+  await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('pce copy.ptk'), null, { timeout: 5000 }).catch(() => {});
+  check('Save As gives it the .ptk extension', fs.existsSync(`${pce2}.ptk`) && fs.readFileSync(`${pce2}.ptk`).subarray(0, 6).toString() === 'PCETRK', await ev(() => window.msxtrack.app.filePath));
+  await stub(app, 'showOpenDialog', { canceled: false, filePaths: [demo] });
+  await menu(app, 'open');
+  await page.waitForFunction(() => window.msxtrack.app.system.id === 'msx', null, { timeout: 5000 }).catch(() => {});
+  check('... and an .mtk goes back to the MSX', (await ev(() => window.msxtrack.app.system.id)) === 'msx' && (await page.title()).startsWith('demo.mtk'), await page.title());
+
   // Export: a MIDI file through the Save dialog; Cancel writes nothing
   const fm = path.join(tmp, 'out.mid');
   await stub(app, 'showSaveDialog', { canceled: false, filePath: fm });

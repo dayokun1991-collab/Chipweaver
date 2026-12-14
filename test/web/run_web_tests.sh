@@ -31,6 +31,7 @@ if node -e "require('playwright')" 2>/dev/null; then
   node test/web/ui_scc.cjs "http://localhost:$PORT/" || status=1
   node test/web/ui_full.cjs "http://localhost:$PORT/" || status=1
   node test/web/ui_qa.cjs "http://localhost:$PORT/" || status=1
+  node test/web/ui_pce.cjs "http://localhost:$PORT/" || status=1
   kill $SERVER 2>/dev/null || true
   rm -rf "$OUT"
 else

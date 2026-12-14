@@ -85,5 +85,45 @@ for (const sys of SYSTEMS) {
   check(x.every((v, i) => v === y[i]), 'msx: the player sounds as the engine and chips do');
 }
 
+// the PC Engine: its song, noise voices and VGM
+{
+  const PCE = systemById('pce');
+  check(PCE, 'pce: a system');
+  const song = PCE.newSong();
+  song.setCell(0, 0, 1, { note: 25, ins: 18, vol: 9, fx: 4, param: 0x34, fx2: 0xc, param2: 3 });
+  const c = song.getCell(0, 0, 1);
+  check(c.ins === 18 && c.vol === 9 && c.fx === 4 && !('fx2' in c) && song.getFx2(0, 0, 1).fx === null, 'pce: a cell, no second effect column');
+  check(systemOfFile(song.toFile()) === PCE && systemOfFile(DEFAULT_SYSTEM.songToFile(DEFAULT_SYSTEM.newSong(), {})) === DEFAULT_SYSTEM, 'pce: files told apart from the MSX\'s');
+  let bad = false;
+  try { PCE.songFromFile(DEFAULT_SYSTEM.newSong().toMTK()); } catch { bad = true; }
+  check(bad, 'pce: an MSX song is not a PC Engine song');
+  // noise: only on E and F
+  const hat = 31;                              // the HIHAT starting sound (a noise instrument)
+  check(song.insName(hat) === 'HIHAT', 'pce: a noise drum to start with');
+  const p = createPlayer('pce', SR, song.data.slice(), 60);
+  for (const v of [0, 3, 4, 5]) {
+    p.command({ type: 'jam', ch: v, note: 49, ins: hat, cut: 255 });
+  }
+  p.process(new Float32Array(2048), 2048);
+  const vs = p.engine.voices();
+  check(!vs[0].vol && !vs[3].vol && vs[4].noise && vs[5].noise && vs[4].vol, 'pce: noise plays on E and F only');
+  // VGM: HuC6280 writes only, its clock, a loop
+  const demo = PCE.songFromFile(new Uint8Array(readFileSync(new URL('../../web/songs/demo.ptk', import.meta.url))));
+  const { vgm, seconds, loopSeconds } = PCE.makeVgm(demo.data, { title: 'T' });
+  const dv = new DataView(vgm.buffer);
+  check(String.fromCharCode(...vgm.subarray(0, 4)) === 'Vgm ' && dv.getUint32(0xa4, true) === 3579545 && dv.getUint32(0x74, true) === 0, 'pce vgm: HuC6280 header');
+  let o = 0x34 + dv.getUint32(0x34, true), samples = 0, writes = 0, ok = true;
+  const regs = Array.from({ length: 6 }, () => new Uint8Array(10));
+  let sel = 0;
+  for (;;) {
+    const op = vgm[o];
+    if (op === 0x66) break;
+    if (op === 0xb9) { const r = vgm[o + 1], v = vgm[o + 2]; if (r > 9) ok = false; if (r === 0) sel = v; else regs[sel][r] = v; writes++; o += 3; } else if (op === 0x61) { samples += vgm[o + 1] | (vgm[o + 2] << 8); o += 3; } else if (op === 0x62) { samples += 735; o++; } else { ok = false; break; }
+  }
+  check(ok && writes > 100 && sel < 6, 'pce vgm: only HuC6280 writes and waits');
+  check(samples === dv.getUint32(0x18, true) && Math.abs(samples / 44100 - seconds) < 0.01, 'pce vgm: its length');
+  check(loopSeconds > 0 && dv.getUint32(0x1c, true) > 0, 'pce vgm: loops');
+}
+
 console.log(fails ? `RESULT: ${fails} failed` : 'RESULT: systems OK');
 process.exit(fails ? 1 : 0);

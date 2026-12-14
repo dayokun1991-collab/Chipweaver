@@ -3,7 +3,6 @@ import { MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
 import { renderSong, toWav, toMp3, MAX_SECONDS } from './export.js';
 import { makeRom, loadTemplate } from './rom.js';
-import { makeVgm } from './vgm.js';
 import { songToMidi } from './midifile.js';
 import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
@@ -249,6 +248,7 @@ function showSystem() {
   if (!feature('sfx') && $('btn-sfx').getAttribute('aria-pressed') === 'true') $('btn-sfx').click();
   $('file-open').accept = [...SONG_EXTS.flatMap((x) => [`.${x}`, `.${x.toUpperCase()}`]), '.mid', '.midi', '.MID'].join(',');
   helpFx();
+  $('mx-note').textContent = app.system.mixerNote || '';
   // the frame rates the system has (the MSX: 60 or 50 Hz)
   const hz = $('hz');
   $('hz-label').title = app.system.ratesTitle || 'Frame rate';
@@ -418,7 +418,7 @@ async function exportMidi() {
 }
 
 async function exportVgm() {
-  const { vgm, seconds, loopSeconds } = makeVgm(app.song.data, { hz: app.hz, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
+  const { vgm, seconds, loopSeconds } = app.system.makeVgm(app.song.data, { hz: app.hz, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
   if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.`;

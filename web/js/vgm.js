@@ -15,8 +15,9 @@ const MAX_FRAMES = 60 * 60 * 90;               // an hour and a half: a 45-minut
 // A groove can make the passes of the loop differ in length (6 4 over an odd
 // number of rows): then the loop is as many passes as it takes to come back
 // to the same groove position, so the VGM repeats exactly what the MSX plays.
-export function playFrames(songData) {
-  const e = new Engine(songData.slice());
+// (engine and snap: another system's engine, and what a frame keeps of it)
+export function playFrames(songData, { engine = null, snap = null } = {}) {
+  const e = engine || new Engine(songData.slice());
   // every row start: its position, row and timing state (groove step,
   // speed). When the song wraps to a spot it has played before in the same
   // state, it goes on exactly as from there: that is the loop. Usually the
@@ -40,6 +41,15 @@ export function playFrames(songData) {
   while (frames.length < MAX_FRAMES) {
     wrapped = false;
     const trig = e.frame();
+    if (snap) {
+      if (wrapped) {
+        if (seen.has(wrapKey)) { loopStart = seen.get(wrapKey); break; }
+        if (++passes > 8) break;
+        seen.set(wrapKey, frames.length);
+      }
+      frames.push(snap(e));
+      continue;
+    }
     if (wrapped) {
       if (seen.has(wrapKey)) { loopStart = seen.get(wrapKey); break; }
       if (++passes > 8) break;                 // never the same: no loop point
@@ -58,8 +68,9 @@ export function playFrames(songData) {
   return { frames, loopStart };
 }
 
-function gd3(tags) {
-  const strs = [tags.title, '', tags.game || '', '', 'MSX', 'MSX', tags.author || '', '', tags.date || '', 'MSXTRACK Studio', tags.notes || ''];
+export function gd3(tags) {
+  const sys = tags.system || 'MSX';
+  const strs = [tags.title, '', tags.game || '', '', sys, sys, tags.author || '', '', tags.date || '', 'MSXTRACK Studio', tags.notes || ''];
   const parts = [];
   for (const s of strs) { for (const ch of s) parts.push(ch.charCodeAt(0) & 0xffff); parts.push(0); }
   const body = new Uint8Array(parts.length * 2);

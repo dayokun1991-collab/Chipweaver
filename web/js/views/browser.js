@@ -4,7 +4,7 @@ import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP, I_LEN, I_LOOP, I_SP
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf,
+  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf, insCss,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -35,7 +35,7 @@ function renderInsList() {
   let h = '';
   for (let k = 1; k < 16; k++) {
     const i = bank + k;
-    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${bank ? ' scc' : ''}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(k, 1)}</b>${esc(app.song.insName(i)) || '&nbsp;'}</button>`;
+    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${insCss(i)}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(k, 1)}</b>${esc(app.song.insName(i)) || '&nbsp;'}</button>`;
   }
   $('ins-list').innerHTML = h;
 }

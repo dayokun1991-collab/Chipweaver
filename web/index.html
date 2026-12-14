@@ -222,7 +222,7 @@
           <button id="wave-hear" class="play" title="Hear this instrument">▶</button>
         </div>
         <canvas id="wave-canvas" width="512" height="128" tabindex="0" role="slider" aria-valuemin="-128" aria-valuemax="127" title="Draw the waveform: 32 steps, -128 to 127. Keys: ← → choose a step, ↑ ↓ change it (Shift: by 16), Home/End: top/bottom" aria-label="Waveform editor"></canvas>
-        <p class="note">Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G's waveform (one chip limit).</p>
+        <p class="note" id="wave-note">Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G's waveform (one chip limit).</p>
       </div>
       </div>
       <div id="ins-knobs" hidden>
@@ -266,7 +266,7 @@
 <!-- mixer -->
 <section class="win mixer" id="w-mixer" aria-labelledby="mx-h" hidden>
   <div class="wtitle"><h2 id="mx-h">Mixer</h2>
-    <span class="whint">Volume and panning apply in the browser and to exports. A real MSX is mono; the .MTK file is not changed.</span>
+    <span class="whint" id="mx-note">Volume and panning apply in the browser and to exports. A real MSX is mono; the .MTK file is not changed.</span>
     <button id="mx-reset">Reset</button>
     <button id="mx-close" aria-label="Close the mixer">×</button>
   </div>

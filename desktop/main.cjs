@@ -33,12 +33,12 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 
 // the export formats the page may save, and their dialog filters
 const KINDS = Object.freeze(Object.assign(Object.create(null), {
-  mtk: 'MSXTRACK song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
+  mtk: 'MSXTRACK song', ptk: 'PC Engine song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
 }));
 const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
 // the song files of the Studio's systems (web/js/systems/*.js fileExt; KINDS
 // names them): files the page may open again and save into
-const SONGS = Object.freeze(['mtk']);
+const SONGS = Object.freeze(['mtk', 'ptk']);
 const isSong = (k) => SONGS.includes(k);
 const SONG_FILE = new RegExp(`\\.(${SONGS.join('|')})$`, 'i');
 const songKind = (p) => SONGS.find((k) => p.toLowerCase().endsWith(`.${k}`)) || SONGS[0];

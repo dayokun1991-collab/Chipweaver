@@ -8,7 +8,7 @@ import { S_LEN } from './mtk.js';
 export class Synth {
   constructor(sampleRate, data, hz = 60) {
     this.sampleRate = sampleRate;
-    this.engine = new Engine(data);
+    this.engine = this.makeEngine(data);
     this.psg = new PSG(sampleRate);
     this.scc = new SCC(sampleRate);
     this.setHz(hz);
@@ -33,6 +33,8 @@ export class Synth {
       processRow();
     };
   }
+
+  makeEngine(data) { return new Engine(data); }
 
   // the real MSX video rates: NTSC 59.92 Hz, PAL 50.16 Hz
   setHz(hz) { this.hz = hz; this.samplesPerFrame = this.sampleRate / (hz === 50 ? 50.159 : 59.923); }
@@ -65,6 +67,12 @@ export class Synth {
     if (this.onFrame) this.onFrame(e);
   }
 
+  // the sound chips' samples for [i, i+k)
+  render(outL, outR, i, k) {
+    this.psg.render(outL, outR, i, k);
+    this.scc.render(outL, outR, i, k);
+  }
+
   // samples into outL[0..n) (and outR for stereo)
   process(outL, n, outR = null) {
     let i = 0;
@@ -84,8 +92,7 @@ export class Synth {
       }
       let k = Math.min(n - i, Math.ceil(this.untilFrame));
       if (this.wpos < w.length) k = Math.max(1, Math.min(k, Math.ceil(w[this.wpos][0] - this.sinceFrame)));
-      this.psg.render(outL, outR, i, k);
-      this.scc.render(outL, outR, i, k);
+      this.render(outL, outR, i, k);
       this.untilFrame -= k;
       this.sinceFrame += k;
       i += k;

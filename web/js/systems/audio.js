@@ -12,8 +12,9 @@
 //   onFrame                              called each frame of the song
 //   command(message)                     the system's own messages (preview notes…)
 import { MsxPlayer } from './msx/player.js';
+import { PcePlayer } from './pce/player.js';
 
-export const PLAYERS = { msx: MsxPlayer };
+export const PLAYERS = { msx: MsxPlayer, pce: PcePlayer };
 
 export function createPlayer(system, sampleRate, data, hz) {
   const P = Object.hasOwn(PLAYERS, system) && PLAYERS[system];

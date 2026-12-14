@@ -3,11 +3,15 @@ import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_S
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
-  isSccIns, insLabel, esc, sharpCanvas, insChip, insBank, voiceIns, firstVoiceOf,
+  insLabel, esc, sharpCanvas, insChip, insBank, voiceIns, firstVoiceOf, insCss, chipLabel,
 } from '../core.js';
 import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
 import { KIT, kitSample, toLevels, resample, levelToAudio, SMP_RATE } from '../samples.js';
+
+// a wavetable instrument (the MSX's SCC, the PC Engine) and the step flags its chip has
+const isWaveIns = (i) => !!app.system.chips[insChip(i)].wave;
+const insFlags = (i) => app.system.chips[insChip(i)].stepFlags || [1, 2, 4, 8];
 
 const STEP_ROWS = [
   { key: 1, label: 'ARP', min: -96, max: 96, signed: true, title: 'Semitones added to the note' },
@@ -21,7 +25,7 @@ const FLAGS = [{ bit: 1, label: 'T', title: 'Tone on' }, { bit: 2, label: 'N', t
 export function setIns(i) {
   const chip = app.system.chips[insChip(i)];
   app.ins = clamp(i, chip.bank + 1, chip.bank + chip.count);
-  if (isSccIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
+  if (isWaveIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
   renderAll();
 }
 
@@ -42,13 +46,13 @@ document.querySelector('.ins-ui').addEventListener('click', (e) => {
 
 function render() {
   const s = app.song, i = app.ins;
-  const scc = isSccIns(i);
-  $('ins-title').textContent = `${scc ? 'SCC ' : ''}${insLabel(i)} ${s.insName(i)}`;
+  const scc = isWaveIns(i);
+  $('ins-title').textContent = `${insCss(i) ? `${chipLabel(insChip(i))} ` : ''}${insLabel(i)} ${s.insName(i)}`;
   $('ins-title').style.color = insColor(i);
   document.querySelector('.instr').classList.toggle('scc', scc);
   setVal('ins-name', s.insName(i));
   renderNext();
-  if (scc) {                         // SCC: the classic editor, with the waveform
+  if (scc) {                         // a wavetable instrument (the SCC's): the classic editor, with the waveform
     $('ins-classic').hidden = false;
     $('ins-knobs').hidden = true;
   } else {
@@ -91,6 +95,7 @@ function renderWave() {
   const pre = $('wave-preset');
   if (pre.options.length < 2) WAVES.forEach(([name, w], k) => { if (w.some((x) => x)) pre.add(new Option(name, k)); });
   pre.value = '';
+  $('wave-note').textContent = app.system.chips[insChip(app.ins)].waveNote || '';
   drawWave();
 }
 
@@ -164,8 +169,9 @@ $('wave-preset').addEventListener('change', (e) => {
 });
 $('wave-hear').addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  jam((app.octave - 1) * 12 + 1, 3);     // the same pitch as ▶ Test
-  const up = () => { jamOff(3); window.removeEventListener('pointerup', up); };
+  const v = firstVoiceOf(insChip(app.ins));
+  jam((app.octave - 1) * 12 + 1, v);     // the same pitch as ▶ Test
+  const up = () => { jamOff(v); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);
 });
 // draw: one undo step per stroke
@@ -281,9 +287,9 @@ function renderSteps() {
     const v = s.stepByte(i, k, 0) & 15;
     h += `<div class="bar${k >= len ? ' off' : ''}" data-step="${k}" title="Volume ${v} (keys: ↑ ↓, ← → for the next step)" role="slider" aria-label="VOL step ${k}" aria-valuemin="0" aria-valuemax="15" aria-valuenow="${v}" tabindex="${k === barCur ? 0 : -1}"><i style="height:${(v / 15) * 100}%"></i><span>${hex(v, 1)}</span></div>`;
   }
-  const scc = isSccIns(i);
+  const scc = isWaveIns(i);
   for (const r0 of STEP_ROWS) {
-    const r = scc && r0.key === 3 ? { ...r0, label: 'WAV', title: 'SCC waveform 0-31 for this step' } : r0;
+    const r = scc && r0.key === 3 ? { ...r0, label: 'WAV', title: app.system.chips[insChip(i)].waveTitle || 'Waveform 0-31 for this step' } : r0;
     h += `<span class="lab" title="${r.title}">${r.label}</span>`;
     for (let k = 0; k < STEPS; k++) {
       let v = s.stepByte(i, k, r.key);
@@ -293,7 +299,7 @@ function renderSteps() {
     }
   }
   for (const f of FLAGS) {
-    if (scc && (f.bit === 2 || f.bit === 4)) continue;   // the SCC has no noise or envelope
+    if (!insFlags(i).includes(f.bit)) continue;   // (the SCC has no noise or envelope)
     h += `<span class="lab" title="${f.title}">${f.label}</span>`;
     for (let k = 0; k < STEPS; k++) {
       const on = !!(s.stepByte(i, k, 4) & f.bit);
@@ -396,7 +402,7 @@ steps.addEventListener('change', (e) => {
   t.value = kept;
   insEdit(() => { app.song.setStepByte(app.ins, +t.dataset.step, key, kept); }, false);
   // the waveform editor shows the wave of step 0
-  if (isSccIns(app.ins) && key === 3 && +t.dataset.step === 0 && app.wave !== kept) { app.wave = kept; renderWave(); }
+  if (isWaveIns(app.ins) && key === 3 && +t.dataset.step === 0 && app.wave !== kept) { app.wave = kept; renderWave(); }
 });
 steps.addEventListener('wheel', (e) => {
   const t = e.target;
@@ -495,14 +501,14 @@ $('ins-copy').onclick = () => {
   // a paste into another song needs the sample itself, not this song's slot number
   app.clipFrom = app.song;
   const k = app.clipIns[I_SHAPE] >> 4;
-  app.clipSmp = !isSccIns(app.ins) && k && app.song.sampleLength(k) ? app.song.getSample(k) : null;
+  app.clipSmp = !isWaveIns(app.ins) && k && app.song.sampleLength(k) ? app.song.getSample(k) : null;
   showStatus(`Instrument ${insLabel(app.ins)} copied`);
 };
 $('ins-paste').onclick = () => {
   if (!app.clipIns) { showStatus('Copy an instrument first'); return; }
   // the SCC voices have no noise or hardware envelope: drop those flags (the
   // SCC editor does not show them, and E would make the voice silent)
-  const scc = isSccIns(app.ins);
+  const scc = isWaveIns(app.ins);
   const notes = [];
   edit(() => {
     const o = app.song.insOffset(app.ins);
@@ -521,12 +527,13 @@ $('ins-paste').onclick = () => {
         } else notes.push('its sample drum is left out: no sample slot is free');
       }
     }
+    const drop = [2, 4].filter((b) => !insFlags(app.ins).includes(b)).reduce((a, b) => a | b, 0);
+    if (drop) for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~drop;
     if (scc) {
-      for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~6;
       app.wave = app.song.stepByte(app.ins, 0, 3) & 31;    // the editor shows the pasted wave
     }
   });
-  if (scc) notes.push('the noise and envelope flags are left out on the SCC');
+  if (scc && insFlags(app.ins).length < 4) notes.push(`the ${insFlags(app.ins).includes(2) ? 'envelope flag is' : 'noise and envelope flags are'} left out on the ${chipLabel(insChip(app.ins))}`);
   showStatus(notes.length ? `Pasted (${notes.join('; ')})` : 'Pasted');
 };
 

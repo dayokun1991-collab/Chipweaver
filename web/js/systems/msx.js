@@ -3,6 +3,7 @@
 // and the Z80 replayer use.
 import { Song, SCCINS, NINS, NVOICES } from '../mtk.js';
 import { sccDefaults, sccIsDefault } from '../sccdefaults.js';
+import { makeVgm } from '../vgm.js';
 
 const hex1 = (v) => v.toString(16).toUpperCase();
 
@@ -14,7 +15,12 @@ export const MSX = {
   // (instrument ids: a chip's bank starts after `bank`, `count` of them)
   chips: {
     psg: { label: 'PSG', name: 'MSX PSG (AY-3-8910)', voices: [0, 1, 2], bank: 0, count: NINS - 1 },
-    scc: { label: 'SCC', name: 'Konami SCC', voices: [3, 4, 5, 6, 7], bank: SCCINS, count: NINS - 1, optional: true },
+    scc: {
+      label: 'SCC', name: 'Konami SCC', voices: [3, 4, 5, 6, 7], bank: SCCINS, count: NINS - 1, optional: true,
+      // wavetable instruments (a waveform per step); step flags: tone, fine pitch
+      wave: true, stepFlags: [1, 8], waveTitle: 'SCC waveform 0-31 for this step',
+      waveNote: 'Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G\'s waveform (one chip limit).',
+    },
   },
   voiceNames: 'ABCDEFGH',
   maxVoices: NVOICES,
@@ -58,6 +64,8 @@ export const MSX = {
   songFromFile: (bytes) => Song.fromMTK(bytes),
   // the file of a song: the SCC's starting sounds are left out while it is off
   songToFile: (song, app) => song.toMTK({ sounds: app.scc || !sccIsDefault(song) }),
+  // the file as a song opened from it is (for "Don't Save")
+  cleanFile: (song) => song.toMTK({ sounds: true }),
   // a song shown: the optional chip on when the song uses it
   prepare(song, app, opts = {}) {
     app.scc = song.usesScc() || ('scc' in opts ? !!opts.scc : song.hasSccSounds());
@@ -73,7 +81,9 @@ export const MSX = {
     mid: 'The notes of each voice and instrument as MIDI tracks, for other music programs (the MSX sounds themselves stay behind).',
     vgm: 'The sound chip\'s register writes (VGM 1.61: the AY-3-8910, and the K051649 SCC when the song uses voices D–H) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; uses the 50/60 Hz setting.',
   },
+  makeVgm: (data, opts) => makeVgm(data, opts),
   savedNote: 'it also loads on a real MSX',
+  mixerNote: 'Volume and panning apply in the browser and to exports. A real MSX is mono; the .MTK file is not changed.',
   // the MSX's own windows and tools
   // (each is shown only for a system that has it: data-feature in index.html)
   features: { sfx: true, library: true, samples: true, waves: true, scc: true },

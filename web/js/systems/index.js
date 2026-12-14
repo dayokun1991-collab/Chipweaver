@@ -16,6 +16,10 @@
 //   fileExt, fileKind, demo, blank?  its song files, the song a first start opens, and the one New opens
 //                                    (in web/songs; no blank: newSong())
 //   Song, newSong(), songFromFile(bytes), songToFile(song, app), prepare(song, app, opts)
+//   cleanFile(song)                  the file of a song as opened (for "Don't Save")
+//   makeVgm(data, opts)              the VGM export, when exports has 'vgm'
+//   chips[].wave, stepFlags, waveTitle, waveNote   a wavetable chip's instrument editor
+//   fxHint(fx, voice), helpNotes     effects that mean something else on this system
 //   isSongFile(bytes)                its song file? (Open picks the system by it)
 //   voiceTitle(chip), ratesTitle     tooltips (channel rack voice lists, the frame rate list)
 //   exports, exportAbout             the Export dialog's formats
@@ -24,8 +28,9 @@
 // Its songs have the API of mtk.js's Song (patterns of cells, orders,
 // instruments); its player is listed in systems/audio.js under the same id.
 import { MSX } from './msx.js';
+import { PCE } from './pce.js';
 
-export const SYSTEMS = [MSX];
+export const SYSTEMS = [MSX, PCE];
 export const DEFAULT_SYSTEM = MSX;
 // the system of a song file (by its contents, else its extension), or null
 export const systemOfFile = (bytes, name = '') => SYSTEMS.find((s) => s.isSongFile(bytes))
