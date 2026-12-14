@@ -11,7 +11,7 @@ import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
   loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal, updateTitle,
-  commitField, fileName, songLabel, discardAutosave, keyOf,
+  commitField, fileName, songLabel, discardAutosave, keyOf, punctOf,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -171,10 +171,11 @@ document.addEventListener('keydown', (e) => {
   // (a key held down repeats: play and record toggle once per press)
   if (k === ' ' && !mod) { e.preventDefault(); if (!e.repeat) togglePlay(); return; }
   if (!mod && !e.altKey) {
-    if (k === '[') { setOctave(app.octave - 1); return; }
-    if (k === ']') { setOctave(app.octave + 1); return; }
-    if (k === ',') { setIns(app.ins - 1); return; }
-    if (k === '.') { setIns(app.ins + 1); return; }
+    const p = punctOf(e);                    // (by the key's place, on any keyboard layout)
+    if (p === '[') { setOctave(app.octave - 1); return; }
+    if (p === ']') { setOctave(app.octave + 1); return; }
+    if (p === ',') { setIns(app.ins - 1); return; }
+    if (p === '.') { setIns(app.ins + 1); return; }
     if (e.code === 'Backquote') { if (!e.repeat) setRec(!app.rec); return; }
   }
   if (e.target === grid) {
@@ -199,7 +200,20 @@ document.addEventListener('keyup', (e) => release(e.code));
 const releaseAll = () => [...held.keys()].forEach(release);
 // a native dialog or menu takes the keyboard and the mouse: every note stops
 // (also one held with the mouse on the piano or an instrument's Test button)
-const releaseEverything = () => { releaseAll(); for (let v = 0; v < 8; v++) jamOff(v); };
+// a mouse drag (painting steps, a knob, notes) that a native dialog
+// interrupted: the page never sees its button come up, so it ends here
+let pressedOn = null;
+window.addEventListener('pointerdown', (e) => { pressedOn = e.target; }, true);
+window.addEventListener('pointerup', (e) => { if (e.isTrusted) pressedOn = null; }, true);
+function endDrag() {
+  if (!pressedOn) return;
+  const el = pressedOn;
+  pressedOn = null;
+  const up = new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse', button: 0 });
+  if (el.isConnected) el.dispatchEvent(up); else window.dispatchEvent(up);
+}
+window.addEventListener('pointermove', (e) => { if (pressedOn && e.buttons === 0 && e.pointerType === 'mouse') endDrag(); }, true);
+const releaseEverything = () => { releaseAll(); for (let v = 0; v < 8; v++) jamOff(v); endDrag(); };
 window.addEventListener('blur', releaseAll);
 
 // a button, checkbox or list just used with the mouse: Space goes on playing
@@ -253,8 +267,10 @@ function openBytes(buf, name, path = null) {
 async function openDialog() {
   if (!await confirmDiscard()) return;
   if (!desk) { $('file-open').click(); return; }
+  app.opening = (app.opening || 0) + 1;     // (its dialog is up: see busy())
+  let f;
+  try { f = await desk.openFile(); } catch (err) { showStatus(`Not opened: ${err.message}`, 8000); return; } finally { app.opening--; }
   try {
-    const f = await desk.openFile();
     if (f) openBytes(f.data, f.name, f.path);
   } catch (err) { showStatus(`Not opened: ${err.message}`, 8000); }
 }
@@ -289,7 +305,7 @@ document.addEventListener('drop', async (e) => {
 
 // a question, a Save dialog or an export is under way: a song from outside
 // waits for it (see whenFree)
-function busy() { return app.asking || app.saving > 0 || app.exporting; }
+function busy() { return app.asking || app.saving > 0 || app.opening > 0 || app.exporting; }
 
 function fileBase(song = app.song) {
   return (song.name || 'song').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'song';
@@ -315,6 +331,7 @@ async function download(blob, name) {
 // Save: on the desktop, back into the file it came from (Save As asks where)
 async function saveMTK(as = false) {
   commitField();                             // a value still being typed counts
+  saveNow();                                 // (the autosave has the song as saved, whatever happens next)
   const data = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });
   const song = app.song, changes = app.changes;
   let where;
@@ -492,7 +509,8 @@ if (desk) {
     while (busy() || document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 150));
   };
   desk.onMenu((cmd) => {
-    if (app.saving && !EDIT.has(cmd)) return;            // a Save dialog is up: that first
+    if ((app.saving || app.opening) && !EDIT.has(cmd)) return;   // a Save or Open dialog is up: that first
+    if (app.exporting && !EDIT.has(cmd)) { showStatus('An export is being made: close its dialog to stop it', 6000); return; }
     if ((document.querySelector('dialog[open]') || app.asking) && !IN_DIALOG.has(cmd)) return;
     MENU[cmd]?.();
   });
@@ -525,12 +543,10 @@ if (desk) {
   }, true);
   // closing the window: offer to save first ("Don't Save" also drops the autosave)
   desk.onCloseRequest(async () => {
-    if (app.asking) { desk.closeCancelled(); return; }  // a question is up: that one first
     if (app.exporting) { exportStop = true; dlgExport.close(); }   // an export being played: it stops
-    if (busy()) {                                      // a Save dialog, or a file being written
-      showStatus('The window closes once the save is done', 8000);
+    if (busy()) {                  // a question, a Save or Open dialog, a file being written: that first
+      showStatus(app.saving ? 'The window closes once the save is done' : 'The window closes once you have finished here', 8000);
       while (busy()) await new Promise((r) => setTimeout(r, 150));
-      if (app.asking) { desk.closeCancelled(); return; }
     }
     app.asking = true;
     try {
@@ -592,6 +608,7 @@ if (desk) {
     } else clean = new Uint8Array(disk.data);
   }
   if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }
+  app.starting = false;                // (from now on the autosave keeps it)
   loadSong(song, null, rack, restored ? { scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : {});
   if (note) { showStatus(note, 10000); startNote = note; setTimeout(() => { startNote = ''; }, 10000); }
   desk?.ready();                        // now it can take files opened from outside

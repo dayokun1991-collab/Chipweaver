@@ -5,6 +5,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, sh
 const { execFile, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const IS_MAC = process.platform === 'darwin';
@@ -13,7 +14,10 @@ const SCHEME = 'msxtrack';
 const ORIGIN = `${SCHEME}://studio`;
 // the packaged app has a copy of web/ next to this file; when run from the
 // repository, it uses ../web directly (not a copy left by a build)
-const WEB = app.isPackaged || !fs.existsSync(path.join(__dirname, '..', 'web', 'index.html'))
+// packaged: also a copy of the program renamed "electron" (which Electron
+// does not count as packaged), as long as this file is inside app.asar
+const PACKAGED = app.isPackaged || __dirname.split(path.sep).includes('app.asar');
+const WEB = PACKAGED || !fs.existsSync(path.join(__dirname, '..', 'web', 'index.html'))
   ? path.join(__dirname, 'web') : path.join(__dirname, '..', 'web');
 
 const MIME = {
@@ -44,7 +48,7 @@ const debugSwitch = () => process.argv.slice(1).some((a) => {
   const m = /^--?([a-z0-9-]+)/i.exec(a);
   return m && DEBUG_SWITCHES.includes(m[1].toLowerCase());
 }) || DEBUG_SWITCHES.some((s) => app.commandLine.hasSwitch(s));
-if (app.isPackaged && !TEST_BUILD && debugSwitch()) {
+if (PACKAGED && !TEST_BUILD && debugSwitch()) {
   process.stderr.write('MSXTRACK Studio: debugging switches are not available in this build\n');
   app.exit(1);
   process.exit(1);
@@ -56,7 +60,7 @@ process.stderr.on('error', () => {});
 
 // a release build: SIGUSR1 (which would start Node's inspector) does nothing,
 // rather than end the program without asking to save
-if (app.isPackaged && !TEST_BUILD) process.on('SIGUSR1', () => {});
+if (PACKAGED && !TEST_BUILD) process.on('SIGUSR1', () => {});
 
 // a secure, standard scheme: ES modules, fetch() and the AudioWorklet work
 // as on a web server, and localStorage (the autosave) is kept between runs
@@ -237,7 +241,7 @@ function menu() {
         { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
         { type: 'separator' },
         { role: 'togglefullscreen' },
-        ...(app.isPackaged ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }]),
+        ...(PACKAGED ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }]),
       ],
     },
     {
@@ -263,13 +267,15 @@ function zoom(d) {
 // a web page in the browser, or a folder in the file manager. In an AppImage,
 // the program's own libraries and paths are left out of what xdg-open (and
 // the browser it starts) gets.
-const APPIMAGE_VARS = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD'];
+// (and the variables Electron sets for itself: a browser started with them
+// would take this program's menu entry, or run without accessibility)
+const APPIMAGE_VARS = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'CHROME_DESKTOP', 'NO_AT_BRIDGE', 'FC_FONTATIONS', 'GIO_LAUNCHED_DESKTOP_FILE', 'GIO_LAUNCHED_DESKTOP_FILE_PID'];
 const PATH_VARS = ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR', 'PERLLIB', 'PYTHONPATH', 'QT_PLUGIN_PATH', 'GST_PLUGIN_SYSTEM_PATH', 'GST_PLUGIN_SYSTEM_PATH_1_0'];
 function outsideEnv() {
   const env = { ...process.env };
   const dir = env.APPDIR;
   for (const k of APPIMAGE_VARS) delete env[k];
-  for (const k of Object.keys(env)) if (k.startsWith('APPIMAGE_')) delete env[k];
+  for (const k of Object.keys(env)) if (k.startsWith('APPIMAGE_') || k.startsWith('ELECTRON_')) delete env[k];
   if (dir) {
     for (const k of PATH_VARS) {
       if (env[k] === undefined) continue;
@@ -279,30 +285,50 @@ function outsideEnv() {
   }
   return env;
 }
+const viaShell = (target) => { if (/^https?:/i.test(target)) shell.openExternal(target).catch(() => {}); else shell.openPath(target); };
 function openOutside(target) {
-  if (process.platform === 'linux' && process.env.APPIMAGE) {
+  // (the tests see what would be opened)
+  if ((!PACKAGED || TEST_BUILD) && typeof globalThis.openOutsideHook === 'function') { globalThis.openOutsideHook(target); return; }
+  if (process.platform === 'linux') {
     try {
       const c = spawn('xdg-open', [target], { env: outsideEnv(), detached: true, stdio: 'ignore' });
-      c.on('error', () => {});
+      c.on('error', () => viaShell(target));       // (no xdg-open)
       c.unref();
-    } catch { /* no xdg-open */ }
-    return;
+      return;
+    } catch { /* below */ }
   }
-  if (/^https?:/i.test(target)) shell.openExternal(target).catch(() => {}); else shell.openPath(target);
+  viaShell(target);
 }
 
 // links the page opens in the browser: only just after a click or a key (a
 // page does not open sites by itself), one a second, web sites only (not this
 // computer or its network, nor addresses with a password)
+// (a click, or Enter or Space pressed, not held: each opens one link)
 let lastInput = 0, lastOpened = 0;
-const LOCAL_HOST = /^(localhost|.*\.localhost|.*\.local|0\.0\.0\.0|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[.*\])$/i;
+// names of the local network: one word (router), or a name under these
+const LOCAL_TLD = new Set(['localhost', 'local', 'lan', 'internal', 'intranet', 'home', 'corp', 'private', 'box', 'arpa',
+  'test', 'invalid', 'example', 'localdomain', 'domain', 'workgroup', 'router', 'gateway']);
+function publicHost(name) {
+  const h = name.toLowerCase().replace(/\.+$/, '');
+  if (!h || h.includes('[') || h.includes(':')) return false;                // (IPv6 addresses: not checked, refused)
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);                        // (the URL parser makes every IPv4 form this one)
+  if (v4) {
+    const [a, b] = [+v4[1], +v4[2]];
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)));
+  }
+  const parts = h.split('.');
+  const tld = parts[parts.length - 1];
+  return parts.length > 1 && parts.every(Boolean) && /^([a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(tld) && !LOCAL_TLD.has(tld);
+}
 function linkOut(url) {
   let u;
   try { u = new URL(url); } catch { return; }
-  if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.hostname || LOCAL_HOST.test(u.hostname)) return;
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || !publicHost(u.hostname)) return;
   const now = Date.now();
   if (now - lastInput > 1000 || now - lastOpened < 1000) return;
   lastOpened = now;
+  lastInput = 0;
   openOutside(u.href);
 }
 
@@ -325,7 +351,7 @@ function about() {
     buttons: ['OK', 'Licenses'],
   }).then((r) => {
     if (r.response !== 1) return;
-    const dir = app.isPackaged ? path.join(process.resourcesPath, 'licenses') : path.join(__dirname, 'licenses');
+    const dir = PACKAGED ? path.join(process.resourcesPath, 'licenses') : path.join(__dirname, 'licenses');
     openOutside(dir);
   });
 }
@@ -336,6 +362,7 @@ function about() {
 // pressed with Alt (Alt+F opens the File menu, which takes their key-up) are
 // not counted as held. (No key-down is refused here: Chromium would then
 // drop the key-up of keys held meanwhile.)
+const MENU_KEYS = new Set(['KeyF', 'KeyE', 'KeyV', 'KeyH']);       // (the menus' &letters)
 function keyGuard(wc) {
   const down = new Set();
   let combined = false;
@@ -344,6 +371,8 @@ function keyGuard(wc) {
     const isAlt = input.key === 'Alt' || input.code === 'AltLeft' || input.code === 'AltRight';
     if (input.type === 'keyDown') {
       if (isAlt) { if (!input.isAutoRepeat) combined = down.size > 0; } else if (input.alt) combined = true; else down.add(input.code);
+      // Alt+F, E, V or H opens a menu: it takes the key-up of the notes held
+      if (!IS_MAC && input.alt && !input.control && !input.meta && MENU_KEYS.has(input.code)) popupOpens();
     } else if (input.type === 'keyUp') {
       if (isAlt) {
         if (combined || down.size) e.preventDefault();
@@ -432,8 +461,9 @@ function createWindow() {
   win.on('leave-full-screen', () => { win.setAutoHideMenuBar(false); win.setMenuBarVisibility(true); });
   // stay on the Studio: links to the web open in the browser
   wc.setWindowOpenHandler(({ url }) => { linkOut(url); return { action: 'deny' }; });
-  wc.on('input-event', (_e, input) => {
-    if (['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown'].includes(input.type)) lastInput = Date.now();
+  wc.on('input-event', (_e, input) => { if (input.type === 'mouseDown') lastInput = Date.now(); });
+  wc.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && !input.isAutoRepeat && (input.key === 'Enter' || input.key === ' ')) lastInput = Date.now();
   });
   wc.on('will-navigate', (e, url) => { if (!ours(url)) e.preventDefault(); });
   wc.on('will-frame-navigate', (e) => { if (!ours(e.url)) e.preventDefault(); });
@@ -485,7 +515,7 @@ function friendly(err) {
   }[err.code];
   if (text) return `${text[0].toUpperCase()}${text.slice(1)}${where}`;
   // (a system error not listed: its code, not the system's wording)
-  if (typeof err.code === 'string' && /^E[A-Z0-9]+$/.test(err.code) && err.code !== 'ESLOW') return `The file could not be used (${err.code})${where}`;
+  if (typeof err.code === 'string' && /^E[A-Z0-9]+$/.test(err.code) && !['ESLOW', 'ECHANGED'].includes(err.code)) return `The file could not be used (${err.code})${where}`;
   return err.message || String(err);
 }
 const MAX_READ = 64 * 1024 * 1024;
@@ -565,7 +595,11 @@ async function linkTarget(p) {
     try { lst = await fs.promises.lstat(t); } catch (err) { if (err.code === 'ENOENT') break; throw withPath(err, p); }
     if (!lst.isSymbolicLink()) break;
     if (i >= 40) throw Object.assign(new Error('too many links'), { code: 'ELOOP', path: p });
-    t = path.resolve(path.dirname(t), await fs.promises.readlink(t));
+    // (a relative link goes from the folder it really is in: "..", out of a
+    // folder reached through a link, is that real folder's parent)
+    let dir = path.dirname(t);
+    try { dir = await fs.promises.realpath(dir); } catch { /* not there: as written */ }
+    t = path.resolve(dir, await fs.promises.readlink(t));
   }
   try { t = path.join(await fs.promises.realpath(path.dirname(t)), path.basename(t)); } catch { /* the folder is not there: the save says so */ }
   return t;
@@ -581,9 +615,11 @@ async function linkTarget(p) {
 // made, or, if it was too far along, the user is told it was made after all.
 const writing = new Map();
 const MAX_SONG = 64 * 1024 * 1024;           // (what opening a file reads)
-function writeSong(p, data) {
+// expect: the contents (hash) the file should still have when it is replaced
+// (another program saving it meanwhile is not overwritten)
+function writeSong(p, data, expect = null) {
   const buf = Buffer.from(data);
-  const ctl = { late: false };
+  const ctl = { late: false, expect };
   const run = (async () => {
     const target = await linkTarget(p);
     const job = (writing.get(target) || Promise.resolve()).catch(() => {}).then(() => writeSafe(p, target, buf, ctl));
@@ -596,6 +632,20 @@ function writeSong(p, data) {
 const notLate = (ctl, p) => {
   if (ctl.late) throw Object.assign(new Error(`${path.basename(p)} was not saved: the disk answered too late`), { code: 'ESLOW', path: p });
 };
+// the file still as it was when the save began?
+const changedMeanwhile = (p) => Object.assign(new Error(`${path.basename(p)} was changed by another program while it was being saved, so it was not replaced`), { code: 'ECHANGED', path: p });
+async function stillAsExpected(target, p, ctl, data = null) {
+  if (!ctl.expect) return;
+  try { data = data || (await readPlain(target)).data; } catch (err) { if (err.code === 'ENOENT') return; throw withPath(err, p); }
+  if (sha(data) !== ctl.expect) throw changedMeanwhile(p);
+}
+// a song file the next start reopens: what it is about to hold, so that a
+// crash right after the save does not make it look changed elsewhere
+function aboutToWrite(p, buf) {
+  if (!Object.hasOwn(state.files, p)) return;
+  state.files[p] = { ...state.files[p], next: sha(buf) };
+  saveState();
+}
 const KEEP_OLD = 64 * 1024 * 1024;           // in-place: the old contents kept to put back, up to this size
 async function writeSafe(p, target, buf, ctl) {
   let st = null;
@@ -607,6 +657,7 @@ async function writeSafe(p, target, buf, ctl) {
     await fs.promises.access(target, fs.constants.W_OK).catch((err) => { throw withPath(err, p); });
   }
   const mine = !st || !process.getuid || st.uid === process.getuid();
+  aboutToWrite(p, buf);
   if (!st || (st.nlink <= 1 && mine)) {
     if (await replaceWith(p, target, st, buf, ctl)) return saved(p, buf, ctl);
   }
@@ -615,20 +666,24 @@ async function writeSafe(p, target, buf, ctl) {
 }
 // temporary files: short names (any file name fits beside them), this
 // program's own, and those a crash left behind are removed
-let tmpCount = 0;
-const TMP_NAME = /^\.msxtrack-(\d+)-\d+\.tmp$/;
+// (a temporary file not touched for an hour is left over: a save takes
+// seconds. Whose process it was can't be told: another computer on a shared
+// folder, or a sandbox, has its own process numbers, and they come round again.)
+const TMP_NAME = /^\.msxtrack-\d+-[0-9a-f]+(-\d+)?\.tmp$/;
+const STALE = 60 * 60 * 1000;
+const ownTemps = new Set();
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } };
 async function cleanTemps(dir) {
   try {
     for (const n of await fs.promises.readdir(dir)) {
-      const m = TMP_NAME.exec(n);
-      if (!m || Number(m[1]) === process.pid || alive(Number(m[1]))) continue;
       const f = path.join(dir, n);
+      if (!TMP_NAME.test(n) || ownTemps.has(f)) continue;
       const st = await fs.promises.lstat(f);
-      if (st.isFile() && (!process.getuid || st.uid === process.getuid())) await fs.promises.rm(f, { force: true });
+      if (st.isFile() && Date.now() - st.mtimeMs > STALE && (!process.getuid || st.uid === process.getuid())) await fs.promises.rm(f, { force: true });
     }
   } catch { /* not important */ }
 }
+const tempName = (dir) => path.join(dir, `.msxtrack-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`);
 // the ACLs and extended attributes (labels, tags) of the old file onto the new one
 const copyAttributes = (from, to) => new Promise((done) => {
   if (process.platform !== 'linux') { done(); return; }
@@ -639,12 +694,16 @@ const copyAttributes = (from, to) => new Promise((done) => {
 async function replaceWith(p, target, st, buf, ctl) {
   const dir = path.dirname(target);
   await cleanTemps(dir);
-  const tmp = path.join(dir, `.msxtrack-${process.pid}-${++tmpCount}.tmp`);
+  let tmp = tempName(dir);
   let fh;
-  try { fh = await fs.promises.open(tmp, 'wx', st ? st.mode & 0o7777 : 0o666); } catch (err) {
-    if (st && ['EACCES', 'EPERM', 'ENOSPC', 'EDQUOT'].includes(err.code)) return false;
-    throw withPath(err, p);
+  for (let tries = 0; ; tries++) {
+    try { fh = await fs.promises.open(tmp, 'wx', st ? st.mode & 0o7777 : 0o666); break; } catch (err) {
+      if (err.code === 'EEXIST' && tries < 5) { tmp = tempName(dir); continue; }
+      if (st && ['EACCES', 'EPERM', 'ENOSPC', 'EDQUOT'].includes(err.code)) return false;
+      throw withPath(err, p);
+    }
   }
+  ownTemps.add(tmp);
   try {
     try { await writeAll(fh, buf); } catch (err) {
       if (st && ['ENOSPC', 'EDQUOT'].includes(err.code)) {
@@ -664,6 +723,7 @@ async function replaceWith(p, target, st, buf, ctl) {
     await fh.close();
     fh = null;
     notLate(ctl, p);
+    await stillAsExpected(target, p, ctl);
     try { await fs.promises.rename(tmp, target); } catch (err) {
       if (st && ['EACCES', 'EPERM', 'EBUSY'].includes(err.code)) { await fs.promises.rm(tmp, { force: true }); return false; }
       throw err;
@@ -672,7 +732,7 @@ async function replaceWith(p, target, st, buf, ctl) {
     await fh?.close().catch(() => {});
     await fs.promises.rm(tmp, { force: true }).catch(() => {});
     throw withPath(err, p);
-  }
+  } finally { ownTemps.delete(tmp); }
   // the folder's new entry to disk too
   try { const d = await fs.promises.open(dir, 'r'); await d.sync().catch(() => {}); await d.close(); } catch { /* not on every system */ }
   return true;
@@ -683,6 +743,7 @@ async function writeInPlace(p, target, st, buf, ctl) {
   if (free && buf.length - (st?.size || 0) > free.bavail * free.bsize) throw Object.assign(new Error('disk full'), { code: 'ENOSPC', path: p });
   const old = st && st.size <= KEEP_OLD ? (await readPlain(target, KEEP_OLD)).data : null;
   notLate(ctl, p);
+  await stillAsExpected(target, p, ctl, old);
   let fh;
   try { fh = await fs.promises.open(target, st ? fs.constants.O_RDWR | NONBLOCK : 'wx'); } catch (err) { throw withPath(err, p); }
   try {
@@ -697,14 +758,13 @@ async function writeInPlace(p, target, st, buf, ctl) {
     throw withPath(err, p);
   } finally { await fh?.close(); }
 }
-function saved(p, buf, ctl) {
-  const k = { mtimeMs: mtime(p), hash: sha(buf) };
+async function saved(p, buf, ctl) {
+  const st = await fs.promises.stat(p).catch(() => null);
+  const k = { mtimeMs: st?.mtimeMs || 0, hash: sha(buf) };
   known.set(p, k);
-  if (ctl?.late) {
-    // the user was told it was not saved
-    if (Object.hasOwn(state.files, p)) { state.files[p] = k; saveState(); }
-    notice(`${path.basename(p)} was saved after all (the disk answered late)`);
-  }
+  if (Object.hasOwn(state.files, p)) { state.files[p] = k; saveState(); }
+  // the user was told it was not saved
+  if (ctl?.late) notice(`${path.basename(p)} was saved after all (the disk answered late)`);
   // the autosave (localStorage) goes to disk with it
   session.defaultSession.flushStorageData();
 }
@@ -804,13 +864,16 @@ handle('save-file', async ({ name, data, kind } = {}) => {
 // it was opened or saved here is not replaced without asking.
 handle('write-file', async (p, data) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
+  let expect = null;
   if (data.length > MAX_SONG) throw tooBig();
   if (typeof p !== 'string' || !allowed.has(p)) {
     const ok = typeof p === 'string' && path.isAbsolute(p) && /\.mtk$/i.test(p);
     p = await saveDialog(ok ? path.basename(p) : 'song.mtk', 'mtk', ok ? path.dirname(p) : null);
     if (!p) return null;
     allowed.add(p);
-  } else if (await changedOnDisk(p)) {
+  } else if (!await changedOnDisk(p)) {
+    expect = known.get(p)?.hash || null;
+  } else {
     popupOpens();
     const q = await dialog.showMessageBox(win, {
       type: 'warning', buttons: ['Replace', 'Save As…', 'Cancel'], defaultId: 2, cancelId: 2,
@@ -824,7 +887,7 @@ handle('write-file', async (p, data) => {
       allowed.add(p);
     }
   }
-  await writeSong(p, data);
+  await writeSong(p, data, expect);
   setCurrent(p);
   return p;
 });
@@ -847,7 +910,10 @@ handle('last-file', async (p, unsaved) => {
   if (!c) return null;
   let f;
   try { f = await fileResult(p); } catch (err) { if (err.code === 'ENOENT') return null; throw err; }
-  const changed = typeof c.hash === 'string' ? sha(f.data) !== c.hash : Math.abs(known.get(p).mtimeMs - Number(c.mtimeMs)) > 1;
+  const h = sha(f.data);
+  // (what a save was about to write when the program ended: written by it)
+  if (typeof c.next === 'string' && h === c.next) { c.hash = h; delete c.next; saveState(); }
+  const changed = typeof c.hash === 'string' ? h !== c.hash : Math.abs(known.get(p).mtimeMs - Number(c.mtimeMs)) > 1;
   allowed.add(p);
   // a later Save asks before replacing it
   if (unsaved && changed) known.set(p, { mtimeMs: Number(c.mtimeMs) || 0, hash: typeof c.hash === 'string' ? c.hash : null });
@@ -913,7 +979,8 @@ app.whenReady().then(() => {
   createWindow();
   // (registered once the program has started: Electron's own handlers, which
   // would close the window as Exit does, are set up before)
-  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, ended);
+  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGUSR2']) process.on(sig, ended);
+  appImageParent();
   // temporary files a crash left beside the last songs
   const dirs = new Set([state.lastDir, ...Object.keys(state.files).map((p) => path.dirname(p))].filter(Boolean));
   for (const d of [...dirs].slice(-5)) cleanTemps(d);
@@ -924,11 +991,31 @@ app.on('window-all-closed', () => app.quit());
 // finish first; the page keeps the song in its autosave, which the next
 // start brings back (with its changes still to save). A page that hangs does
 // not keep the program running.
+// The AppImage's runtime starts this program and waits for it. Ended by
+// itself (SIGTERM to the AppImage's own process), it leaves the program
+// running without its files (and an extracted copy of them in the temporary
+// folder for good): the program then ends as if asked to, and removes that
+// copy.
+function appImageParent() {
+  if (process.platform !== 'linux' || !process.env.APPIMAGE) return;
+  const parent = process.ppid;
+  const gone = () => process.ppid !== parent || !alive(parent);
+  const t = setInterval(() => { if (gone()) { clearInterval(t); ended(); } }, 1000);
+  const copy = process.env.APPDIR;
+  if (!copy || !/^appimage_extracted_[0-9a-f]+$/.test(path.basename(copy)) || path.dirname(copy) !== path.resolve(os.tmpdir())) return;
+  // (a small process of its own, outside this one's process group: a SIGTERM
+  // to the whole group ends Chromium's helpers too, and with them this
+  // program, before it could clean up)
+  const watch = 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; sleep 1; '
+    + 'if [ ! -d "/proc/$2" ] || grep -q "^[0-9]* (.*) Z" "/proc/$2/stat" 2>/dev/null; then rm -rf -- "$3"; fi';
+  try { spawn('/bin/sh', ['-c', watch, 'msxtrack-cleanup', String(process.pid), String(parent), copy], { detached: true, stdio: 'ignore' }).unref(); } catch { /* not important */ }
+}
 let ending = false;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ended() {
   if (ending) return;
   ending = true;
+  session.defaultSession.flushStorageData();   // (the autosave as it is, at once: a signal to the whole group ends the page too)
   setTimeout(() => app.exit(0), 15000).unref?.();
   await Promise.race([Promise.allSettled([...writing.values()]), wait(10000)]);
   if (win && !win.isDestroyed() && pageReady && !hung) {

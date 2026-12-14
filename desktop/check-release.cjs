@@ -1,7 +1,7 @@
 // Checks a release build (npm run dist:dir) for what Playwright can't drive:
 // the Electron fuses, no test-build flag, debugging switches refused in every
 // spelling, ELECTRON_RUN_AS_NODE ignored; on Linux, the AppImage next to it
-// (if built): its desktop entry, and the same app inside. Needs a display
+// (if built): its desktop entry, and the same program inside, file for file. Needs a display
 // (xvfb-run on Linux).
 // usage: node check-release.cjs [dist/linux-unpacked/msxtrack-studio]
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
@@ -15,15 +15,24 @@ const exe = path.resolve(process.argv[2] || 'dist/linux-unpacked/msxtrack-studio
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra !== '' ? ` (${extra})` : ''}`); if (!ok) fails++; };
 
-(async () => {
-  const wire = await getCurrentFuseWire(exe);
+// every file of the program in dir (relative paths)
+const files = (dir, rel = '') => fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((d) => {
+  const r = path.join(rel, d.name);
+  return d.isDirectory() ? files(dir, r) : [r];
+});
+async function fuses(bin, label = '') {
+  const wire = await getCurrentFuseWire(bin);
   const on = (o) => wire[o] === '1'.charCodeAt(0) || wire[o] === 1 || wire[o] === '1';
   const want = {
     RunAsNode: false, EnableNodeOptionsEnvironmentVariable: false, EnableNodeCliInspectArguments: false,
     OnlyLoadAppFromAsar: true, EnableCookieEncryption: true, GrantFileProtocolExtraPrivileges: false,
     EnableEmbeddedAsarIntegrityValidation: true,
   };
-  for (const [k, v] of Object.entries(want)) check(`fuse ${k} is ${v ? 'on' : 'off'}`, on(FuseV1Options[k]) === v, String(wire[FuseV1Options[k]]));
+  for (const [k, v] of Object.entries(want)) check(`${label}fuse ${k} is ${v ? 'on' : 'off'}`, on(FuseV1Options[k]) === v, String(wire[FuseV1Options[k]]));
+}
+
+(async () => {
+  await fuses(exe);
 
   const res = process.platform === 'darwin' ? path.join(exe, '..', '..', 'Resources') : path.join(path.dirname(exe), 'resources');
   const pkg = JSON.parse(asar.extractFile(path.join(res, 'app.asar'), 'package.json').toString());
@@ -48,6 +57,16 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
       check(`${dash}${sw} is refused`, d.status === 1 && /debugging switches/.test(d.stderr || ''), `exit ${d.status}`);
     }
   }
+  // a copy of the program named "electron" (which Electron does not count as
+  // packaged) refuses them too
+  if (process.platform === 'linux') {
+    const copy = path.join(path.dirname(exe), 'electron');
+    try {
+      fs.linkSync(exe, copy);
+      const d = spawnSync(copy, ['--remote-debugging-port=0', `--user-data-dir=${tmp}`, '--no-sandbox'], { encoding: 'utf8', timeout: 15000 });
+      check('a copy named "electron" refuses them too', d.status === 1 && /debugging switches/.test(d.stderr || ''), `exit ${d.status}`);
+    } finally { fs.rmSync(copy, { force: true }); }
+  }
   fs.rmSync(tmp, { recursive: true, force: true });
 
   // the AppImage of the same build: its desktop entry starts it sandboxed and
@@ -64,8 +83,15 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
     check(`${img}: the desktop entry starts it sandboxed and opens songs`, /^Exec=AppRun %U$/m.test(entry) && !/no-sandbox/.test(entry),
       (entry.match(/^Exec=.*$/m) || [''])[0]);
     check(`${img}: the desktop entry is for songs and MIDI files`, /^MimeType=.*application\/x-msxtrack/m.test(entry) && /audio\/midi/.test(entry));
-    const inner = path.join(root, 'resources', 'app.asar');
-    check(`${img}: the app inside is the same`, fs.existsSync(inner) && fs.readFileSync(inner).equals(fs.readFileSync(path.join(res, 'app.asar'))));
+    // the program inside is this one, file for file (its fuses too)
+    const dir = path.dirname(exe);
+    const differ = fs.existsSync(root) ? files(dir).filter((r) => {
+      const a = path.join(dir, r), b = path.join(root, r);
+      return !fs.existsSync(b) || !fs.readFileSync(a).equals(fs.readFileSync(b));
+    }) : ['(not extracted)'];
+    check(`${img}: the program inside is the same, file for file`, differ.length === 0, differ.slice(0, 5).join(', '));
+    const innerExe = path.join(root, path.basename(exe));
+    if (fs.existsSync(innerExe)) await fuses(innerExe, `${img}: `);
     fs.rmSync(x, { recursive: true, force: true });
   } else console.log('(no AppImage next to this build: not checked)');
   console.log(`RESULT fails=${fails}`);

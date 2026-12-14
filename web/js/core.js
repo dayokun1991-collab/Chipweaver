@@ -19,6 +19,15 @@ export const PIANO = {
 
 // the letter of a shortcut key (Ctrl+C, Ctrl+Z…) on any keyboard layout: on
 // a Russian or Greek one the key gives no Latin letter, so its place does
+// the punctuation shortcuts ([ ] , . - =) by the key's place, as the piano
+// keys are (on an AZERTY keyboard the M key types ",", the 6 key "-")
+const PUNCT = { BracketLeft: '[', BracketRight: ']', Comma: ',', Period: '.', Minus: '-', Equal: '=', NumpadSubtract: '-', NumpadAdd: '+' };
+const PUNCT_CHARS = new Set(Object.values(PUNCT));
+export function punctOf(e) {
+  if (Object.hasOwn(PUNCT, e.code || '')) return PUNCT[e.code];
+  return PUNCT_CHARS.has(e.key) && !e.code ? e.key : null;     // (a key event with no place: its character)
+}
+
 export function keyOf(e) {
   const k = e.key || '';
   if (/^[a-z]$/i.test(k)) return k.toLowerCase();
@@ -27,6 +36,7 @@ export function keyOf(e) {
 }
 
 export const app = {
+  starting: true,              // until the song from last time is loaded
   song: new Song(),
   pat: 0,                      // the pattern being edited
   ord: 0,                      // the selected song position (playlist)
@@ -403,7 +413,8 @@ export function autosave() {
 // keep the song in the browser now (also when the page closes)
 export function saveNow() {
   clearTimeout(saveTimer);
-  if (app.noAutosave) return;
+  // (not while the page starts: the song from last time is not loaded yet)
+  if (app.noAutosave || app.starting) return;
   try {
     const b = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });   // SCC off: starting sounds go, your own stay
     let s = '';
@@ -440,6 +451,7 @@ export function restoreSong() {
 
 // window layout, rack and mixer are kept per browser (not in the .MTK file)
 export function saveUI() {
+  if (app.starting) return;                  // (the windows from last time are not restored yet)
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
       rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc, hz: app.hz, volume: audio.volume,

@@ -3,7 +3,7 @@ import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
-  play, stop, isSccIns, insLabel, selectIns, keyOf } from '../core.js';
+  play, stop, isSccIns, insLabel, selectIns, keyOf, punctOf } from '../core.js';
 
 const grid = $('grid');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
@@ -292,7 +292,9 @@ export function trackerKey(e, held, setIns) {
   if (mod && (k === 'x' || k === 'X')) { copy(e.shiftKey, true); return true; }
   if (mod && (k === 'v' || k === 'V')) { paste(e.shiftKey); return true; }
   if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { transpose((k === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1)); return true; }
-  switch (k) {
+  // (- and = by the key's place: on an AZERTY keyboard the 6 key types "-")
+  const p = punctOf(e);
+  switch (p === '-' || p === '=' || p === '+' ? p : k === '-' || k === '=' || k === '+' ? null : k) {
     case 'ArrowUp': moveRow(-1); return true;
     case 'ArrowDown': moveRow(1); return true;
     case 'PageUp': app.row = Math.max(0, app.row - 16); updateCursor(); return true;

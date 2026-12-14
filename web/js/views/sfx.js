@@ -73,7 +73,9 @@ $('sfx-pads').addEventListener('change', (e) => {
 // keys 1-8 fire the pads while the tester has the focus (not inside a list)
 $('sfx-panel').addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key >= '1' && e.key <= '8') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) fire(+e.key - 1); }
+  // (by the key's place: on an AZERTY keyboard the 2 key types "é")
+  const d = /^(?:Digit|Numpad)([1-8])$/.exec(e.code || '') || (!e.code && /^([1-8])$/.exec(e.key));
+  if (d) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) fire(+d[1] - 1); }
   else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); $('btn-sfx').focus(); }
   // (Space on one of its buttons reached with Tab presses that button)
   else if (e.key === ' ' && !(e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible'))) { e.preventDefault(); e.stopPropagation(); togglePlay(); }

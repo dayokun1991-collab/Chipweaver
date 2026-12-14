@@ -576,14 +576,18 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   const saveAs = (name, text = 'R4 SONG') => ev(([n, t]) => window.msxdesk.saveFile({ name: n, data: new TextEncoder().encode(t), kind: 'mtk' }).then(() => 'ok', (e) => e.message), [name, text]);
   const longName = `${'é'.repeat(124)}.mtk`;                    // 252 bytes
   fs.writeFileSync(path.join(r4, longName), 'OLD');
-  const dead = path.join(r4, '.msxtrack-4194399-1.tmp'), live = path.join(r4, `.msxtrack-${process.pid}-7.tmp`);
+  // temporary files: one left by a crash two hours ago, and one of a save
+  // under way (another computer's, say: its process number means nothing here)
+  const dead = path.join(r4, '.msxtrack-4194399-1a2b3c.tmp'), live = path.join(r4, '.msxtrack-4194398-4d5e6f.tmp');
   fs.writeFileSync(dead, 'LEFT BY A CRASH');
+  const old = new Date(Date.now() - 2 * 3600 * 1000);
+  fs.utimesSync(dead, old, old);
   fs.writeFileSync(live, 'BUSY');
   await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(r4, longName) });
   const longR = await saveAs('long');
   await app.evaluate(({ dialog }, d) => { dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: `${d}/${o.defaultPath.split('/').pop()}` }); }, r4);
   check('a file with a 252-byte name can be saved again', longR === 'ok' && fs.readFileSync(path.join(r4, longName), 'utf8') === 'R4 SONG', longR);
-  check("... a crashed run's temporary file is removed, a running one's kept", !fs.existsSync(dead) && fs.existsSync(live), fs.readdirSync(r4).join(','));
+  check("... a temporary file left long ago is removed, a fresh one kept", !fs.existsSync(dead) && fs.existsSync(live), fs.readdirSync(r4).join(','));
   fs.rmSync(live);
   // a chain of links to a file not there yet
   fs.symlinkSync('l2.mtk', path.join(r4, 'l1.mtk'));
@@ -594,6 +598,20 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   fs.writeFileSync(path.join(r4, 'pair.mtk'), 'OLD');
   fs.symlinkSync('pair.mtk', path.join(r4, 'pair-link.mtk'));
   const both = await Promise.all([saveAs('pair.mtk', 'ONE'), saveAs('pair-link.mtk', 'TWO')]);
+  // a relative link in a folder reached through a link: ".." goes up from
+  // the real folder, as the system does
+  fs.mkdirSync(path.join(r4, 'data', 'sub'), { recursive: true });
+  fs.mkdirSync(path.join(r4, 'data', 'other'));
+  fs.writeFileSync(path.join(r4, 'data', 'other', 'x.mtk'), 'REAL SONG');
+  fs.symlinkSync('../other/x.mtk', path.join(r4, 'data', 'sub', 'x.mtk'));
+  fs.symlinkSync(path.join(r4, 'data', 'sub'), path.join(r4, 'music'));
+  fs.mkdirSync(path.join(r4, 'other'));
+  fs.writeFileSync(path.join(r4, 'other', 'x.mtk'), 'UNRELATED');
+  await stub(app, 'showSaveDialog', { canceled: false, filePath: path.join(r4, 'music', 'x.mtk') });
+  const relR = await saveAs('x', 'THROUGH LINKS');
+  check('Save through a relative link in a linked folder writes the song, not a file beside it',
+    relR === 'ok' && fs.readFileSync(path.join(r4, 'data', 'other', 'x.mtk'), 'utf8') === 'THROUGH LINKS' && fs.readFileSync(path.join(r4, 'other', 'x.mtk'), 'utf8') === 'UNRELATED', relR);
+  await app.evaluate(({ dialog }, d) => { dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: `${d}/${o.defaultPath.split('/').pop()}` }); }, r4);
   check('a link and its target saved at once both save', both.every((x) => x === 'ok') && fs.lstatSync(path.join(r4, 'pair-link.mtk')).isSymbolicLink(), both.join(' / '));
   check('... and leave no temporary file', !fs.readdirSync(r4).some((n) => n.endsWith('.tmp')), fs.readdirSync(r4).join(','));
   // extended attributes (tags, ACLs) stay on the file
@@ -612,14 +630,14 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   const bigR = await ev(() => window.msxdesk.writeFile('/nowhere/big.mtk', new Uint8Array(64 * 1024 * 1024 + 1)).then(() => 'saved', (e) => e.message));
   check('a song over 64 MB is refused', /too big/.test(bigR), bigR);
   // links from the page open in the browser only after a click or a key
-  await app.evaluate(({ shell }) => { globalThis.opened = []; shell.openExternal = async (u) => { globalThis.opened.push(u); }; });
+  await app.evaluate(() => { globalThis.opened = []; globalThis.openOutsideHook = (u) => { globalThis.opened.push(u); }; });
   await page.waitForTimeout(1200);
   await ev(() => { window.open('https://example.com/none'); });
   await page.mouse.click(5, 890);
   await ev(() => { window.open('https://example.com/clicked'); window.open('https://example.com/again'); });
   await page.waitForTimeout(1100);
   await page.mouse.click(5, 890);
-  await ev(() => { window.open('http://127.0.0.1:8080/'); window.open('https://user:pw@example.com/'); });
+  await ev(() => { for (const u of ['http://127.0.0.1:8080/', 'https://user:pw@example.com/', 'http://localhost./', 'http://router/', 'http://nas.lan/', 'http://printer.local./', 'http://100.64.0.1/']) window.open(u); });
   await page.waitForTimeout(300);
   const opened = await app.evaluate(() => globalThis.opened);
   check('the page opens a web link only after a click, one at a time, not local or with a password', JSON.stringify(opened) === '["https://example.com/clicked"]', JSON.stringify(opened));
