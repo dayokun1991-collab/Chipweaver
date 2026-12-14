@@ -421,7 +421,10 @@ nothing). Voices E and F can also play noise: the N flag on a step, with the
 step's wave number as the noise pitch. A new song starts with 12 wavetable
 sounds and three drums (kick, snare, hi-hat). Songs are `.PTK` files (an
 `.MTK` file with `PCETRK` at the start); the exports are MP3, WAV and VGM
-(HuC6280, VGM 1.61). The engine is the MSX one with every voice on the
+(HuC6280, VGM 1.61; it keeps the mixer's volume and panning, as the chip
+has both per voice). A `.PTK` cannot hold what only the MSX has (a second
+effect column, voices G and H, sample drums, the AY's envelope flag): a file
+that has it anyway opens without it. The engine is the MSX one with every voice on the
 wavetable instruments (`web/js/systems/pce/`), so the notes have the same
 pitches: both machines run their sound chips at 3.58 MHz. `web/songs/demo.ptk`
 is made by `tools/make_pce_demo.mjs`. Not yet: the chip's sample (DDA) mode,

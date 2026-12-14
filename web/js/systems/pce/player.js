@@ -9,13 +9,14 @@ import { SCCWBASE, WAVESZ, SCCIBASE, INSSZ } from '../../mtk.js';
 export const PCE_HZ = 59.826;
 
 export class PcePlayer extends MsxPlayer {
-  makeEngine(data) { this.chip = this.chip || null; return new PceEngine(data); }
+  makeEngine(data) { return new PceEngine(data); }
+  makeChips(sampleRate) { this.chip = new HuC6280(sampleRate); this.waveKey = null; }
 
   setHz() { this.hz = 60; this.samplesPerFrame = this.sampleRate / PCE_HZ; }
   setSong(data) { this.engine.data.set(data); this.waveKey = null; }
   setMix(gain, pan) { this.huc().setMix(gain, pan); }
   setMute(mute) { this.engine.voiceList.forEach((c, i) => { c.mute = mute[i] ? 1 : 0; }); }
-  huc() { if (!this.chip) { this.chip = new HuC6280(this.sampleRate); this.waveKey = null; } return this.chip; }
+  huc() { return this.chip; }
 
   levels() {
     const e = this.engine;
@@ -32,16 +33,17 @@ export class PcePlayer extends MsxPlayer {
   frame() {
     const e = this.engine, chip = this.huc(), d = e.data;
     e.frame();
-    if (!this.waveKey) this.waveKey = new Int16Array(6).fill(-1);
+    if (!this.waveKey) this.waveKey = new Array(6).fill('');
     e.voices().forEach((o, v) => {
       chip.per[v] = o.per & 4095;
       chip.vol[v] = o.vol ? o.vol * 2 + 1 : 0;
       chip.noise[v] = o.noise; chip.nf[v] = o.nf;
-      if (!o.noise && o.wave !== this.waveKey[v]) {    // a waveform's 8-bit samples, as 5-bit ones
-        this.waveKey[v] = o.wave;
-        const a = SCCWBASE + o.wave * WAVESZ;
-        chip.setWave(v, Array.from(d.subarray(a, a + WAVESZ), (b) => (((b << 24) >> 24) + 128) >> 3));
-      }
+      if (o.noise) return;
+      // a waveform's 8-bit samples, as 5-bit ones; a different one is written
+      // with the voice off, which restarts it (as in the VGM export)
+      const a = SCCWBASE + o.wave * WAVESZ;
+      const w = Array.from(d.subarray(a, a + WAVESZ), (b) => (((b << 24) >> 24) + 128) >> 3), key = w.join(',');
+      if (key !== this.waveKey[v]) { this.waveKey[v] = key; chip.setWave(v, w); chip.pos[v] = 0; }
     });
     this.writes.length = 0; this.wpos = 0; this.sinceFrame = 0;
     if (this.onFrame) this.onFrame(e);

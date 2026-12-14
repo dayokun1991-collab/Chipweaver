@@ -11,7 +11,7 @@
 //   chipOf(voice), insChip(ins)      the chip a voice belongs to, the chip an instrument is for
 //   insLabel(ins)                    an instrument's short name (1-F, S1-SF…)
 //   lastColumn(voice)                the tracker's last column for that voice
-//   rates                            [{ hz, label }]: frame rates the player runs at
+//   rates                            [{ hz, fps, label }]: frame rates the player runs at (fps: exact)
 //   defaultRack                      the channel rack of an empty song: [{ ins, voice, note }]
 //   fileExt, fileKind, demo, blank?  its song files, the song a first start opens, and the one New opens
 //                                    (in web/songs; no blank: newSong())

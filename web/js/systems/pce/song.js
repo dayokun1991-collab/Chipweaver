@@ -6,6 +6,7 @@
 // Files are .PTK: a .MTK file with "PCETRK" in place of "MSXTRK".
 import {
   Song, SCCINS, SCCIBASE, NINS, INSSZ, I_LEN, I_SPEED, I_NAME, I_STEPS, STEPSZ, I_LOOP,
+  FX2BASE, SCCPBASE, SCCPSIZE, SCCROW, MAXPAT, ROWS, SMPBASE, TOTAL, STEPS,
 } from '../../mtk.js';
 import { sccDefaults } from '../../sccdefaults.js';
 
@@ -73,7 +74,22 @@ export class PceSong extends Song {
       d[o + I_LEN] = Math.min(16, Math.max(1, d[o + I_LEN]));
       if (!d[o + I_SPEED]) d[o + I_SPEED] = 1;
     }
+    scrub(p.data);
     return p;
+  }
+}
+
+// what a .PTK cannot hold but the MSX layout can (from a hand-made or
+// renamed file): it would play while no window shows it, so it goes
+function scrub(d) {
+  d.fill(0, FX2BASE, SCCPBASE);                    // the second effect column
+  for (let p = 0; p < MAXPAT; p++) {               // the MSX's SCC voices G and H
+    for (let r = 0; r < ROWS; r++) { const o = SCCPBASE + p * SCCPSIZE + r * SCCROW; d.fill(0, o + 12, o + SCCROW); }
+  }
+  d.fill(0, SMPBASE, TOTAL);                       // sample drums
+  for (let i = 1; i < NINS; i++) {                 // the AY's envelope flag
+    const o = SCCIBASE + i * INSSZ + I_STEPS;
+    for (let k = 0; k < STEPS; k++) d[o + k * STEPSZ + 4] &= ~4;
   }
 }
 

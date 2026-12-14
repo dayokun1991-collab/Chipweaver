@@ -141,7 +141,7 @@ export function insForVoice(i, v) {
 let redrawSoon = false;
 export function selectIns(i) {
   app.ins = i;
-  if (isSccIns(i)) app.wave = app.song.stepByte(i, 0, 3) & 31;
+  if (app.system.chips[insChip(i)]?.wave) app.wave = app.song.stepByte(i, 0, 3) & 31;
   if (!redrawSoon) { redrawSoon = true; queueMicrotask(() => { redrawSoon = false; renderAll(); }); }
 }
 export const insLabel = (i) => app.system.insLabel(i);

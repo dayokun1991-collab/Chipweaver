@@ -52,8 +52,8 @@ export class HuC6280 {
         continue;
       }
       if (this.noise[c]) {
-        // a noise step every (32 - nf) x 64 clocks
-        const step = this.clocksPerSample / ((32 - (this.nf[c] & 31)) * 64);
+        // a noise step every (31 - nf) x 64 clocks (nf 31: every 32)
+        const k = 31 - (this.nf[c] & 31), step = this.clocksPerSample / (k ? k * 64 : 32);
         let p = this.npos[c], r = this.lfsr[c], o = this.nout[c];
         for (let i = 0; i < n; i++) {
           let acc = 0, left = step >= 1 ? step : 1, done = 0;
@@ -97,8 +97,9 @@ export class HuC6280 {
   }
 }
 
-// the noise generator: a 17-bit shift register (taps 0 and 1)
-function next(r) { const b = (r ^ (r >> 1)) & 1; return ((r >> 1) | (b << 16)) & 0x1ffff; }
+// the noise generator: an 18-bit shift register (taps 0, 1, 11, 12, 17),
+// as in MAME and Mednafen; it repeats only after 131071 steps
+export function next(r) { const b = (r ^ (r >> 1) ^ (r >> 11) ^ (r >> 12) ^ (r >> 17)) & 1; return (r >> 1) | (b << 17); }
 function out(outL, outR, i, v, chip, c) {
   if (outR) { outL[i] += v * chip.mixL[c]; outR[i] += v * chip.mixR[c]; } else outL[i] += v * chip.mix[c];
 }

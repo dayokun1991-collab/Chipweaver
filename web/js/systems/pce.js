@@ -27,7 +27,7 @@ export const PCE = {
   insChip: () => 'huc',
   insLabel: (i) => hex1(i > SCCINS ? i - SCCINS : i),
   lastColumn: () => 5,
-  rates: [{ hz: 60, label: '60 Hz (NTSC)' }],
+  rates: [{ hz: 60, fps: 59.826, label: '60 Hz (NTSC)' }],
   ratesTitle: 'The PC Engine runs at 60 Hz',
   voiceTitle: () => 'PC Engine voice',
   fxHint(fx, v) {
@@ -56,7 +56,7 @@ export const PCE = {
   exportAbout: {
     mp3: 'Played by the same engine with the PC Engine\'s HuC6280 sound chip emulation.',
     wav: 'Played by the same engine with the PC Engine\'s HuC6280 sound chip emulation. Uncompressed.',
-    vgm: 'The HuC6280\'s register writes (VGM 1.61) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point.',
+    vgm: 'The HuC6280\'s register writes (VGM 1.61) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; keeps the mixer\'s volume and panning (the chip has both).',
   },
   makeVgm: (data, opts) => makePceVgm(data, opts),
   savedNote: '',

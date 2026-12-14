@@ -48,7 +48,7 @@ export const MSX = {
     { ins: 3, voice: 1, note: 25 }, { ins: 2, voice: 0, note: 49 },
   ],
   // frame rates: the MSX's video, NTSC or PAL
-  rates: [{ hz: 60, label: '60 Hz (NTSC)' }, { hz: 50, label: '50 Hz (PAL)' }],
+  rates: [{ hz: 60, fps: 59.923, label: '60 Hz (NTSC)' }, { hz: 50, fps: 50.159, label: '50 Hz (PAL)' }],
   ratesTitle: 'Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)',
 
   // songs

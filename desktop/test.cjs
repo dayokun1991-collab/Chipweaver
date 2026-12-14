@@ -34,8 +34,9 @@ async function launch(args = []) {
 const stub = (app, name, result) => app.evaluate(({ dialog }, [n, r]) => {
   globalThis.dialogCalls = globalThis.dialogCalls || {};
   globalThis.dialogCalls[n] = 0;
-  dialog[n] = async () => { globalThis.dialogCalls[n]++; return r; };
+  dialog[n] = async (_w, o) => { globalThis.dialogCalls[n]++; globalThis.dialogLast = o; return r; };
 }, [name, result]);
+const lastDialog = (app) => app.evaluate(() => globalThis.dialogLast || null);
 const calls = (app, name) => app.evaluate((_e, n) => (globalThis.dialogCalls || {})[n] || 0, name);
 const status = (page) => page.evaluate(() => document.getElementById('status').textContent);
 const windows = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
@@ -118,6 +119,18 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   await menu(app, 'saveAs');
   await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('pce copy.ptk'), null, { timeout: 5000 }).catch(() => {});
   check('Save As gives it the .ptk extension', fs.existsSync(`${pce2}.ptk`) && fs.readFileSync(`${pce2}.ptk`).subarray(0, 6).toString() === 'PCETRK', await ev(() => window.msxtrack.app.filePath));
+  // a PC Engine song in a file named .mtk: Save As suggests .ptk
+  const inside = path.join(tmp, 'pce inside.mtk');
+  fs.copyFileSync(pce, inside);
+  await stub(app, 'showOpenDialog', { canceled: false, filePaths: [inside] });
+  await menu(app, 'open');
+  await page.waitForFunction(() => window.msxtrack.app.filePath?.endsWith('pce inside.mtk'), null, { timeout: 5000 }).catch(() => {});
+  await stub(app, 'showSaveDialog', { canceled: true });
+  await menu(app, 'saveAs');
+  await page.waitForFunction(() => window.msxtrack.app.saving === 0, null, { timeout: 5000 }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 300));
+  const sd = await lastDialog(app);
+  check('Save As of a PC Engine song in an .mtk suggests .ptk', sd && path.basename(sd.defaultPath) === 'pce inside.ptk' && sd.filters[0].extensions[0] === 'ptk', JSON.stringify(sd));
   await stub(app, 'showOpenDialog', { canceled: false, filePaths: [demo] });
   await menu(app, 'open');
   await page.waitForFunction(() => window.msxtrack.app.system.id === 'msx', null, { timeout: 5000 }).catch(() => {});

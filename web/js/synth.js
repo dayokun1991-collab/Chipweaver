@@ -9,8 +9,7 @@ export class Synth {
   constructor(sampleRate, data, hz = 60) {
     this.sampleRate = sampleRate;
     this.engine = this.makeEngine(data);
-    this.psg = new PSG(sampleRate);
-    this.scc = new SCC(sampleRate);
+    this.makeChips(sampleRate);
     this.setHz(hz);
     this.untilFrame = 0;
     this.writes = [];           // sample drum writes in this frame: [sample position, reg, value]
@@ -35,6 +34,7 @@ export class Synth {
   }
 
   makeEngine(data) { return new Engine(data); }
+  makeChips(sampleRate) { this.psg = new PSG(sampleRate); this.scc = new SCC(sampleRate); }
 
   // the real MSX video rates: NTSC 59.92 Hz, PAL 50.16 Hz
   setHz(hz) { this.hz = hz; this.samplesPerFrame = this.sampleRate / (hz === 50 ? 50.159 : 59.923); }

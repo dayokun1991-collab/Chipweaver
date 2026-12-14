@@ -12,7 +12,7 @@ function snap(e) {
   return e.voices().map((o) => {
     const a = SCCWBASE + o.wave * WAVESZ;
     return {
-      per: (o.per & 4095) || 4095,
+      per: o.per & 4095,                         // (0: 4096, as on the chip)
       ctl: o.vol ? 0x80 | (o.vol * 2 + 1) : 0,
       noise: o.noise ? 0x80 | (o.nf & 31) : 0,
       wave: o.noise ? null : Array.from(e.data.subarray(a, a + WAVESZ), (b) => (((b << 24) >> 24) + 128) >> 3),
@@ -20,7 +20,16 @@ function snap(e) {
   });
 }
 
-export function makePceVgm(songData, { title = '', date = '' } = {}) {
+// a voice's balance register: left level in the high nibble, right in the
+// low one, 3 dB a step (15: full); from the mixer's gain and pan, with the
+// same constant-power panning as the player
+export function balance(gain = 1, pan = 0) {
+  const a = (pan + 1) * Math.PI / 4;
+  const nib = (x) => (x <= 0 ? 0 : Math.max(0, Math.min(15, 15 + Math.round(20 * Math.log10(x) / 3))));
+  return (nib(gain * Math.SQRT2 * Math.cos(a)) << 4) | nib(gain * Math.SQRT2 * Math.sin(a));
+}
+
+export function makePceVgm(songData, { title = '', date = '', mixer = null } = {}) {
   const engine = new PceEngine(songData.slice());
   const { frames, loopStart } = playFrames(songData, { engine, snap });
   const perFrame = VGM_RATE / PCE_HZ;
@@ -31,7 +40,7 @@ export function makePceVgm(songData, { title = '', date = '' } = {}) {
   reset();
   w(1, 0xff);                                   // main volume: full, both sides
   w(8, 0); w(9, 0);                             // no LFO
-  for (let c = 0; c < 6; c++) { w(0, c); w(5, 0xff); w(4, 0); }   // each voice: centred, off
+  for (let c = 0; c < 6; c++) { w(0, c); w(5, mixer ? balance(mixer.gain[c], mixer.pan[c]) : 0xff); w(4, 0); }   // each voice: the mixer's balance, off
   let sel = 5;
   const select = (c) => { if (sel !== c) { w(0, c); sel = c; } };
   frames.forEach((f, i) => {

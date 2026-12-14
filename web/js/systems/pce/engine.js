@@ -14,6 +14,7 @@ export class PceEngine extends Engine {
   frame() { return this.withScc(() => super.frame()); }
   jam(...a) { return this.withScc(() => super.jam(...a)); }
   sfx(...a) { return this.withScc(() => super.sfx(...a)); }
+  smpNote() {}                     // (no sample drums on the PC Engine)
 
   // the six voices' channels
   get voiceList() { return [...this.ch, this.scc[0], this.scc[1], this.scc[2]]; }

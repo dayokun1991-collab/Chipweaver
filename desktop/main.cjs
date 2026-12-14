@@ -41,6 +41,8 @@ const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
 const SONGS = Object.freeze(['mtk', 'ptk']);
 const isSong = (k) => SONGS.includes(k);
 const SONG_FILE = new RegExp(`\\.(${SONGS.join('|')})$`, 'i');
+// a song's own kind, from its first bytes (a PC Engine song: "PCETRK")
+const dataKind = (data) => (Buffer.from(data.subarray(0, 6)).toString('latin1') === 'PCETRK' ? 'ptk' : 'mtk');
 const songKind = (p) => SONGS.find((k) => p.toLowerCase().endsWith(`.${k}`)) || SONGS[0];
 // (GTK's filters tell upper from lower case)
 const cases = (e) => [e, e.toUpperCase(), e[0].toUpperCase() + e.slice(1)];
@@ -352,7 +354,7 @@ function about() {
   popupOpens();
   dialog.showMessageBox(win, {
     type: 'info', title: 'About MSXTRACK Studio', message: `MSXTRACK Studio ${app.getVersion()}`,
-    detail: 'A music tracker for the MSX sound chips (AY-3-8910 PSG and Konami SCC).\n\n'
+    detail: 'A chiptune music tracker: the MSX (AY-3-8910 PSG and Konami SCC) and the PC Engine (HuC6280).\n\n'
       + `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}.\n`
       + 'MP3 export: lamejs 1.2.1, under the GNU LGPL.\n'
       + 'The licenses are in the "licenses" folder of the program.',
@@ -824,7 +826,7 @@ async function saveDialog(name, kind, dir = null) {
   const chars = [...base];
   for (let bytes = Buffer.byteLength(base); bytes > 200;) bytes -= Buffer.byteLength(chars.pop());
   base = chars.join('');
-  base = withExt(base.replace(new RegExp(`\\.${ext}$`, 'i'), '') || 'song');
+  base = withExt(base || 'song');               // ("UPPER.PTK" stays as it is)
   for (;;) {
     popupOpens();
     const r = await dialog.showSaveDialog(win, {
@@ -873,9 +875,11 @@ handle('write-file', async (p, data) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
   let expect = null;
   if (data.length > MAX_SONG) throw tooBig();
-  if (typeof p !== 'string' || !allowed.has(p)) {
+  // (only a song file: Open lets the user pick MIDI and other files too,
+  // and the page has no business overwriting those)
+  if (typeof p !== 'string' || !allowed.has(p) || !SONG_FILE.test(p)) {
     const ok = typeof p === 'string' && path.isAbsolute(p) && SONG_FILE.test(p);
-    const kind = ok ? songKind(p) : SONGS[0];
+    const kind = ok ? songKind(p) : dataKind(data);
     p = await saveDialog(ok ? path.basename(p) : `song.${kind}`, kind, ok ? path.dirname(p) : null);
     if (!p) return null;
     allowed.add(p);
@@ -890,7 +894,8 @@ handle('write-file', async (p, data) => {
     });
     if (q.response === 2) return null;
     if (q.response === 1) {
-      p = await saveDialog(path.basename(p), songKind(p), path.dirname(p));
+      const kind = dataKind(data);
+      p = await saveDialog(path.basename(p).replace(SONG_FILE, '') + `.${kind}`, kind, path.dirname(p));
       if (!p) return null;
       allowed.add(p);
     }

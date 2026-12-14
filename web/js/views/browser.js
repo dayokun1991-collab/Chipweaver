@@ -11,7 +11,7 @@ import { setChannelIns, addChannel } from './rack.js';
 
 // the song's length, as the player plays it once through
 function renderInfo() {
-  const s = app.song, secs = Math.round(s.playFrames() / (app.hz === 50 ? 50.159 : 59.923));
+  const s = app.song, secs = Math.round(s.playFrames() / (app.system.rates.find((r) => r.hz === app.hz) || app.system.rates[0]).fps);
   $('song-info').textContent = `${s.length} position${s.length === 1 ? '' : 's'} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} long`;
 }
 

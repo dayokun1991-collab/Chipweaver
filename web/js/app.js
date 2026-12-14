@@ -357,6 +357,14 @@ async function download(blob, name) {
   return name;
 }
 
+// Save As: the song's file name, with the extension of the song's system
+// (a PC Engine song opened from a renamed .mtk is suggested as .ptk)
+function asName(own) {
+  const ext = app.system.fileExt;
+  if (new RegExp(`\\.${ext}$`, 'i').test(own)) return own;
+  return `${own.replace(new RegExp(`\\.(${songExtRe()})$`, 'i'), '') || 'song'}.${ext}`;
+}
+
 // Save: on the desktop, back into the file it came from (Save As asks where)
 async function saveMTK(as = false) {
   commitField();                             // a value still being typed counts
@@ -368,7 +376,7 @@ async function saveMTK(as = false) {
     if (desk && app.filePath && !as) {
       app.saving = (app.saving || 0) + 1;
       try { where = await desk.writeFile(app.filePath, data); } finally { app.saving--; }
-    } else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? fileName(app.filePath) : `${fileBase()}.${app.system.fileExt}`);
+    } else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? asName(fileName(app.filePath)) : `${fileBase()}.${app.system.fileExt}`);
   } catch (err) { showStatus(`Not saved: ${err.message}`, 8000); return false; }
   if (!where) return false;                  // cancelled
   if (app.song !== song) {                   // another song was opened meanwhile: it keeps its own file
@@ -418,7 +426,7 @@ async function exportMidi() {
 }
 
 async function exportVgm() {
-  const { vgm, seconds, loopSeconds } = app.system.makeVgm(app.song.data, { hz: app.hz, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
+  const { vgm, seconds, loopSeconds } = app.system.makeVgm(app.song.data, { hz: app.hz, mixer: app.mixer, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
   if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.`;

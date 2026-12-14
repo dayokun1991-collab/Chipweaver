@@ -2,7 +2,7 @@
   "name": "msxtrack-studio",
   "productName": "MSXTRACK Studio",
   "version": "0.1.0",
-  "description": "MSXTRACK Studio: a music tracker for the MSX sound chips (AY-3-8910 PSG and Konami SCC)",
+  "description": "MSXTRACK Studio: a chiptune music tracker for the MSX (AY-3-8910 PSG and Konami SCC) and the PC Engine (HuC6280)",
   "repository": {
     "type": "git",
     "url": "https://github.com/dayokun1991-collab/msxtrack.git"

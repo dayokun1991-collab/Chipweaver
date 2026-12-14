@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import { SYSTEMS, DEFAULT_SYSTEM, systemById, systemOfFile } from '../../web/js/systems/index.js';
 import { PLAYERS, createPlayer } from '../../web/js/systems/audio.js';
 import { Synth } from '../../web/js/synth.js';
+import { balance } from '../../web/js/systems/pce/vgm.js';
+import { HuC6280, next } from '../../web/js/systems/pce/huc6280.js';
 
 let fails = 0;
 const check = (ok, what) => { if (!ok) { fails++; console.log(`FAIL ${what}`); } };
@@ -123,6 +125,45 @@ for (const sys of SYSTEMS) {
   check(ok && writes > 100 && sel < 6, 'pce vgm: only HuC6280 writes and waits');
   check(samples === dv.getUint32(0x18, true) && Math.abs(samples / 44100 - seconds) < 0.01, 'pce vgm: its length');
   check(loopSeconds > 0 && dv.getUint32(0x1c, true) > 0, 'pce vgm: loops');
+
+  // the mixer's panning goes into the balance registers
+  check(balance(1, 0) === 0xff && balance(1, -1) === 0xf0 && balance(1, 1) === 0x0f && balance(0, 0) === 0, 'pce vgm: balance from the mixer');
+  const panned = PCE.makeVgm(demo.data, { mixer: { gain: [1, 1, 1, 1, 1, 1], pan: [-1, 0, 0, 0, 0, 1] } }).vgm;
+  check(findBal(panned, 0) === 0xf0 && findBal(panned, 5) === 0x0f && findBal(vgm, 0) === 0xff, 'pce vgm: panned voices');
+
+  // noise: the 18-bit generator does not repeat soon (a hiss, not a buzz)
+  const chip = new HuC6280(SR);
+  chip.vol[4] = 31; chip.noise[4] = 1; chip.nf[4] = 31;
+  const nb = new Float32Array(SR);
+  chip.render(nb, null, 0, SR);
+  let r = 1, period = 0;
+  do { r = next(r); period++; } while (r !== 1 && period < 300000);
+  const rep = period < 100000;              // (it was 273: a buzz)
+  check(!rep && nb.some((x) => x > 0.01) && nb.some((x) => x < -0.01), 'pce: noise is noise');
+
+  // a .PTK with what it cannot hold (a second effect column, voices G/H,
+  // sample drums, the envelope flag) loads without them
+  const msx = DEFAULT_SYSTEM.newSong();
+  msx.setCell(0, 0, 0, { note: 30, ins: 1, vol: 15, fx: 0, param: 0, fx2: 1, param2: 5 });
+  msx.setCell(0, 0, 6, { note: 30, ins: 17, vol: 15, fx: 0, param: 0 });
+  msx.setSample(1, new Array(100).fill(8));
+  msx.setStepByte(17, 0, 4, msx.stepByte(17, 0, 4) | 4);
+  const f = msx.toMTK({ sounds: true });
+  f.set([...'PCETRK'].map((ch) => ch.charCodeAt(0)), 0);
+  const ps = PCE.songFromFile(f);
+  check(ps.getCell(0, 0, 0).note === 30 && DEFAULT_SYSTEM.Song.prototype.getCell.call(ps, 0, 0, 6).note === 0, 'pce: voices G and H are cleared');
+  check(DEFAULT_SYSTEM.Song.prototype.getFx2.call(ps, 0, 0, 0).fx === null && !ps.sampleLength(1) && !(ps.stepByte(17, 0, 4) & 4), 'pce: no second column, sample drums or envelope flag');
+}
+
+function findBal(v, ch) {
+  const d = new DataView(v.buffer);
+  let o = 0x34 + d.getUint32(0x34, true), sel = 0;
+  for (;;) {
+    const op = v[o];
+    if (op !== 0xb9) return -1;
+    if (v[o + 1] === 0) sel = v[o + 2]; else if (v[o + 1] === 5 && sel === ch) return v[o + 2];
+    o += 3;
+  }
 }
 
 console.log(fails ? `RESULT: ${fails} failed` : 'RESULT: systems OK');
