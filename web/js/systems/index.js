@@ -16,13 +16,19 @@
 //   fileExt, fileKind, demo, blank?  its song files, the song a first start opens, and the one New opens
 //                                    (in web/songs; no blank: newSong())
 //   Song, newSong(), songFromFile(bytes), songToFile(song, app), prepare(song, app, opts)
+//   isSongFile(bytes)                its song file? (Open picks the system by it)
+//   voiceTitle(chip), ratesTitle     tooltips (channel rack voice lists, the frame rate list)
 //   exports, exportAbout             the Export dialog's formats
 //   savedNote                        said after a save
-//   features                         its own tools: { sfx, library, samples, waves }
+//   features                         its own tools (data-feature in index.html hides the others)
 // Its songs have the API of mtk.js's Song (patterns of cells, orders,
 // instruments); its player is listed in systems/audio.js under the same id.
 import { MSX } from './msx.js';
 
 export const SYSTEMS = [MSX];
 export const DEFAULT_SYSTEM = MSX;
-export const systemById = (id) => SYSTEMS.find((s) => s.id === id) || null;
+// the system of a song file (by its contents, else its extension), or null
+export const systemOfFile = (bytes, name = '') => SYSTEMS.find((s) => s.isSongFile(bytes))
+  || SYSTEMS.find((s) => name.toLowerCase().endsWith(`.${s.fileExt}`)) || null;
+export const SONG_EXTS = SYSTEMS.map((s) => s.fileExt);
+export const systemById = (id) => (typeof id === 'string' && SYSTEMS.find((s) => s.id === id.toLowerCase())) || null;

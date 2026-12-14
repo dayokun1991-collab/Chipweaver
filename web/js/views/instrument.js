@@ -3,7 +3,7 @@ import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_S
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
-  isSccIns, insLabel, esc, sharpCanvas,
+  isSccIns, insLabel, esc, sharpCanvas, insChip, insBank, voiceIns, firstVoiceOf,
 } from '../core.js';
 import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
@@ -17,9 +17,10 @@ const STEP_ROWS = [
 const FLAGS = [{ bit: 1, label: 'T', title: 'Tone on' }, { bit: 2, label: 'N', title: 'Noise on' }, { bit: 4, label: 'E', title: 'Hardware envelope' },
   { bit: 8, label: 'F', title: 'Fine pitch: SWP is a fixed offset on this step, not added up every tick' }];
 
-// 1-15: a PSG instrument; SCCINS + 1-15: an SCC instrument
+// an instrument of a chip's bank (on the MSX 1-15: PSG; SCCINS + 1-15: SCC)
 export function setIns(i) {
-  app.ins = i > SCCINS ? clamp(i, SCCINS + 1, SCCINS + 15) : clamp(i, 1, 15);
+  const chip = app.system.chips[insChip(i)];
+  app.ins = clamp(i, chip.bank + 1, chip.bank + chip.count);
   if (isSccIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
   renderAll();
 }
@@ -204,7 +205,7 @@ $('wave-canvas').addEventListener('pointerdown', (e) => {
 
 // "then play": a chained instrument continues after the last step (more than 16 steps)
 function renderNext() {
-  const s = app.song, i = app.ins, sel = $('ins-next'), bank = isSccIns(i) ? SCCINS : 0;
+  const s = app.song, i = app.ins, sel = $('ins-next'), bank = insBank(i);
   let h = '<option value="0">nothing (loop or hold)</option>';
   for (let k = 1; k < 16; k++) h += `<option value="${k}">${hex(k, 1)} ${esc(s.insName(bank + k))}${bank + k === i ? ' (itself)' : ''}</option>`;
   sel.innerHTML = h;
@@ -309,7 +310,7 @@ function markStep(step) {
 }
 
 function onLevels(m) {
-  const st = m.ch.findIndex((c, v) => c.active && (c.cur ?? c.ins) + (v >= 3 ? SCCINS : 0) === app.ins);   // along a chain: the instrument actually playing
+  const st = m.ch.findIndex((c, v) => c.active && voiceIns(v, c.cur ?? c.ins) === app.ins);   // along a chain: the instrument actually playing
   const step = st >= 0 ? m.ch[st].step : -1;
   if (step !== app.shownStep) { app.shownStep = step; markStep(step); }
 }
@@ -483,7 +484,7 @@ steps.addEventListener('pointerdown', (e) => {
 
 $('ins-test').addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  const v = isSccIns(app.ins) ? 3 : 0;
+  const v = firstVoiceOf(insChip(app.ins));
   jam((app.octave - 1) * 12 + 1, v);
   const up = () => { jamOff(v); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);

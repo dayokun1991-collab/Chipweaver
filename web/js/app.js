@@ -9,7 +9,7 @@ import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, SYSTEMS, systemById, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, insChip, firstVoiceOf, setVal, updateTitle,
+  loadSong, fetchSong, SYSTEMS, systemById, systemOfFile, songExtRe, SONG_EXTS, feature, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, insChip, firstVoiceOf, setVal, updateTitle,
   commitField, fileName, songLabel, discardAutosave, keyOf, punctOf,
 } from './core.js';
 import './views/browser.js';
@@ -212,7 +212,7 @@ function endDrag() {
   if (el.isConnected) el.dispatchEvent(up); else window.dispatchEvent(up);
 }
 window.addEventListener('pointermove', (e) => { if (pressedOn && e.buttons === 0 && e.pointerType === 'mouse') endDrag(); }, true);
-const releaseEverything = () => { releaseAll(); for (let v = 0; v < 8; v++) jamOff(v); endDrag(); };
+const releaseEverything = () => { releaseAll(); for (let v = 0; v < app.system.maxVoices; v++) jamOff(v); endDrag(); };
 window.addEventListener('blur', releaseAll);
 
 // a button, checkbox or list just used with the mouse: Space goes on playing
@@ -244,9 +244,15 @@ function showSystem() {
   if (!sel.options.length) sel.innerHTML = SYSTEMS.map((s) => `<option value="${s.id}" title="${s.title}">${s.name}</option>`).join('');
   sel.value = app.system.id;
   sel.disabled = SYSTEMS.length < 2;
+  // the tools only some systems have
+  document.querySelectorAll('[data-feature]').forEach((el) => el.classList.toggle('no-feature', !feature(el.dataset.feature)));
+  if (!feature('sfx') && $('btn-sfx').getAttribute('aria-pressed') === 'true') $('btn-sfx').click();
+  $('file-open').accept = [...SONG_EXTS.flatMap((x) => [`.${x}`, `.${x.toUpperCase()}`]), '.mid', '.midi', '.MID'].join(',');
+  helpFx();
   // the frame rates the system has (the MSX: 60 or 50 Hz)
   const hz = $('hz');
-  hz.innerHTML = app.system.rates.map((r) => `<option value="${r.hz}">${r.hz} Hz</option>`).join('');
+  $('hz-label').title = app.system.ratesTitle || 'Frame rate';
+  hz.innerHTML = app.system.rates.map((r) => `<option value="${r.hz}" title="${r.label}">${r.hz} Hz</option>`).join('');
   if (!app.system.rates.some((r) => r.hz === app.hz)) { app.hz = app.system.rates[0].hz; audio.send({ type: 'hz', hz: app.hz }); }
   hz.value = String(app.hz);
 }
@@ -280,9 +286,11 @@ function openBytes(buf, name, path = null) {
         o += 8 + len + (len & 1);
       }
     }
+    const system = systemOfFile(b, name);
     if (tag(0) === 'MThd') openMidiImport(buf, name);
     else if (/\.(mid|midi|rmi)$/i.test(name)) showStatus(`${name} is not a MIDI file, or it is damaged`, 8000);
-    else loadSong(app.system.songFromFile(new Uint8Array(buf)), `Opened ${name}`, null, { path });
+    // (no system knows it: the current one's message says what is wrong)
+    else loadSong((system || app.system).songFromFile(b), `Opened ${name}`, null, { path, ...(system ? { system } : {}) });
   } catch (err) { showStatus(`Could not open ${name}: ${err.message}`, 8000); }
 }
 async function openDialog() {
@@ -314,11 +322,11 @@ document.addEventListener('drop', async (e) => {
   const more = (e.dataTransfer?.files?.length || 1) - 1;
   if (e.defaultPrevented || !f) return;
   e.preventDefault();
-  if (!/\.(mtk|mid|midi|rmi)$/i.test(f.name)) { showStatus('Drop a .mtk song or a MIDI file here to open it', 6000); return; }
+  if (!new RegExp(`\\.(${songExtRe()}|mid|midi|rmi)$`, 'i').test(f.name)) { showStatus(`Drop a song (${SONG_EXTS.map((x) => `.${x}`).join(', ')}) or a MIDI file here to open it`, 6000); return; }
   if (busy() || document.querySelector('dialog[open]')) { showStatus(`${f.name} was not opened: finish what is open first`, 6000); return; }
   if (!await confirmDiscard()) return;
   try {
-    if (desk) { const r = await desk.openDropped(f); openBytes(r.data, r.name, /\.mtk$/i.test(r.name) ? r.path : null); }
+    if (desk) { const r = await desk.openDropped(f); openBytes(r.data, r.name, new RegExp(`\\.(${songExtRe()})$`, 'i').test(r.name) ? r.path : null); }
     else openBytes(await f.arrayBuffer(), f.name);
     if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
   } catch (err) { showStatus(`Could not open ${f.name}: ${err.message}`, 8000); }
@@ -472,7 +480,7 @@ dlgExport.addEventListener('close', () => { if (app.exporting) { exportStop = tr
 document.querySelectorAll('dialog button[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close('cancel'); });
 
 $('btn-help').onclick = () => $('dlg-help').showModal();
-$('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}${c === '8xx' ? '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' : ''}</td></tr>`).join('')}`;
+const helpFx = () => { $('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}${app.system.helpNotes?.[c] ?? ''}</td></tr>`).join('')}`; };
 
 window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
 
@@ -543,7 +551,7 @@ if (desk) {
     if (!await confirmDiscard()) { showStatus(`${fileName(path)} was not opened`, 6000); return; }
     try {
       const f = await desk.readFile(path);
-      openBytes(f.data, f.name, /\.mtk$/i.test(f.name) ? f.path : null);
+      openBytes(f.data, f.name, new RegExp(`\\.(${songExtRe()})$`, 'i').test(f.name) ? f.path : null);
       if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
     } catch (err) { showStatus(`Could not open ${fileName(path)}: ${err.message}`, 8000); }
   });
@@ -597,11 +605,16 @@ if (desk) {
     app.mixer.pan = app.mixer.pan.map((p, v) => ui.mixer.pan?.[v] ?? p);
   }
   app.scc = !!ui?.scc;
-  if (ui?.hz === 50 || ui?.hz === 60) { app.hz = ui.hz; $('hz').value = String(ui.hz); }
+  if (app.system.rates.some((r) => r.hz === ui?.hz)) { app.hz = ui.hz; $('hz').value = String(ui.hz); }
   if (ui?.mode) app.mode = ui.mode;
   if (ui?.rollVoice != null) app.rollVoice = ui.rollVoice;
-  const restored = restoreSong();
-  let song, saved = true, rack = null, path = null, clean, note = '';
+  let restored = restoreSong();
+  let song, saved = true, rack = null, path = null, clean, note = '', keep = false;
+  if (restored?.unknown) {             // a song of a system this version doesn't have (a newer version's)
+    note = `The song from last time is for a system this version doesn't have (${restored.unknown}): it stays saved, for that version, until you change or open a song`;
+    keep = true;
+    restored = null;
+  }
   let system = app.system;
   if (restored) { system = restored.system; song = restored.song; saved = restored.saved; path = restored.path; rack = ui?.rack?.length ? ui.rack : null; } else {
     try { song = await fetchSong(system.demo, system); } catch { song = system.newSong(); }
@@ -634,7 +647,7 @@ if (desk) {
   }
   if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }
   app.starting = false;                // (from now on the autosave keeps it)
-  loadSong(song, null, rack, restored ? { system, scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : { system });
+  loadSong(song, null, rack, restored ? { system, scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : { system, keep });
   if (note) { showStatus(note, 10000); startNote = note; setTimeout(() => { startNote = ''; }, 10000); }
   desk?.ready();                        // now it can take files opened from outside
   setMode(app.mode);

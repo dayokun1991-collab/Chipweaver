@@ -1,9 +1,10 @@
 // Browser: song settings, instruments, patterns and example songs.
+import { MSX } from '../systems/msx.js';
 import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP, I_LEN, I_LOOP, I_SPEED } from '../mtk.js';
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc,
+  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -28,8 +29,8 @@ function render() {
 }
 
 function renderInsList() {
-  const bank = isSccIns(app.ins) ? SCCINS : 0;
-  $('ins-bank').hidden = !app.scc;
+  const bank = insBank(app.ins);
+  $('ins-bank').hidden = !app.scc;           // (the MSX's SCC bank)
   document.querySelectorAll('#ins-bank [data-bank]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.bank === bank));
   let h = '';
   for (let k = 1; k < 16; k++) {
@@ -80,7 +81,7 @@ $('ins-list').addEventListener('pointerdown', (e) => {
   if (!b || e.button !== 0) return;
   const i = +b.dataset.i, x0 = e.clientX, y0 = e.clientY;
   dragged = false;
-  const pv = isSccIns(i) ? 3 : 0;                 // an SCC instrument plays on voice D
+  const pv = firstVoiceOf(insChip(i));            // (an SCC instrument plays on voice D)
   jam((app.octave) * 12 + 1, pv, 0xff, i);   // a short preview, like clicking a sample in FL
   let ghost = null, target = null;
   const mark = (el, cls) => {
@@ -142,7 +143,8 @@ $('pat-list').addEventListener('click', (e) => {
 document.querySelector('.songs-list').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b || !await confirmDiscard()) return;
-  try { loadSong(await fetchSong(b.dataset.song), `${b.textContent} loaded`); } catch (err) { showStatus(err.message); }
+  // (the example songs are MSX songs)
+  try { loadSong(await fetchSong(b.dataset.song, MSX), `${b.textContent} loaded`, null, { system: MSX }); } catch (err) { showStatus(err.message); }
 });
 
 // a number field: one undo step per real change, and it shows the value kept

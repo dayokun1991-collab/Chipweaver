@@ -26,6 +26,16 @@ export const MSX = {
   // the tracker's columns of a voice: note, instrument, volume, effect (3),
   // and on the PSG a second effect (3)
   lastColumn: (v) => (v >= 3 ? 5 : 8),
+  // the tooltip of a voice list in the channel rack, by chip
+  voiceTitle: (chip) => (chip === 'scc' ? 'SCC voice' : 'MSX voice'),
+  // an effect that means something else on a voice: [name, description]
+  fxHint(fx, v) {
+    if (fx !== 8 || v < 3) return null;      // on the SCC voices the noise number is the waveform number
+    return v === 7 ? ['Waveform', 'does nothing on voice H: the SCC chip gives H the same waveform as G (set it on G)']
+      : ['Waveform', 'waveform xx (20 or more = the instrument\'s)'];
+  },
+  // more about an effect in the help (by its code)
+  helpNotes: { '8xx': '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' },
   // the rack of an empty song: instruments to start with, on a voice and note
   defaultRack: [
     { ins: 6, voice: 2, note: 25 }, { ins: 7, voice: 2, note: 37 }, { ins: 8, voice: 2, note: 61 },
@@ -33,6 +43,7 @@ export const MSX = {
   ],
   // frame rates: the MSX's video, NTSC or PAL
   rates: [{ hz: 60, label: '60 Hz (NTSC)' }, { hz: 50, label: '50 Hz (PAL)' }],
+  ratesTitle: 'Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)',
 
   // songs
   fileExt: 'mtk',
@@ -41,6 +52,8 @@ export const MSX = {
   blank: 'new.mtk',                          // New: an empty song with the starting sounds
   Song,
   newSong: () => new Song(),
+  // a song file of this system? (its first bytes: "MSXTRK")
+  isSongFile: (b) => b.length >= 6 && String.fromCharCode(...b.subarray(0, 6)) === 'MSXTRK',
   // the song from a file, or an error
   songFromFile: (bytes) => Song.fromMTK(bytes),
   // the file of a song: the SCC's starting sounds are left out while it is off
@@ -62,5 +75,6 @@ export const MSX = {
   },
   savedNote: 'it also loads on a real MSX',
   // the MSX's own windows and tools
-  features: { sfx: true, library: true, samples: true, waves: true },
+  // (each is shown only for a system that has it: data-feature in index.html)
+  features: { sfx: true, library: true, samples: true, waves: true, scc: true },
 };

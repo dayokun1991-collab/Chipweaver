@@ -34,7 +34,7 @@ function render() {
       st += `<button class="st g${(r >> 2) & 1}${cls}" data-r="${r}" title="${title}" aria-pressed="${mine}" aria-label="${esc(s.insName(ch.ins) || insLabel(ch.ins))} step ${r + 1}" tabindex="${i === cur.i && r === cur.r ? 0 : -1}"></button>`;
     }
     h += `<div class="rk-row${ch.ins === app.ins ? ' sel' : ''}" data-i="${i}" style="--c:${insColor(ch.ins)}">
-      <select class="rk-voice" aria-label="Voice" title="${chipLabel(chipOf(ch.voice))} voice">${sameChip(ch.voice).map((v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${voiceName(v)}</option>`).join('')}</select>
+      <select class="rk-voice" aria-label="Voice" title="${app.system.voiceTitle?.(chipOf(ch.voice)) ?? `${chipLabel(chipOf(ch.voice))} voice`}">${sameChip(ch.voice).map((v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${voiceName(v)}</option>`).join('')}</select>
       <button class="rk-name${insCss(ch.ins)}" title="Select ${esc(s.insName(ch.ins))} (channel settings on the right)">${esc(s.insName(ch.ins) || `Ins ${insLabel(ch.ins)}`)}</button>
       <span class="rk-note"><button class="rk-dn" aria-label="Lower note">−</button><span title="Note for new steps">${noteName(ch.note)}</span><button class="rk-up" aria-label="Higher note">+</button></span>
       <div class="rk-steps" style="--n:${len}">${st}</div>

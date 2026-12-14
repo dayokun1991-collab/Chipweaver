@@ -36,6 +36,14 @@ const KINDS = Object.freeze(Object.assign(Object.create(null), {
   mtk: 'MSXTRACK song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
 }));
 const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
+// the song files of the Studio's systems (web/js/systems/*.js fileExt; KINDS
+// names them): files the page may open again and save into
+const SONGS = Object.freeze(['mtk']);
+const isSong = (k) => SONGS.includes(k);
+const SONG_FILE = new RegExp(`\\.(${SONGS.join('|')})$`, 'i');
+const songKind = (p) => SONGS.find((k) => p.toLowerCase().endsWith(`.${k}`)) || SONGS[0];
+// (GTK's filters tell upper from lower case)
+const cases = (e) => [e, e.toUpperCase(), e[0].toUpperCase() + e.slice(1)];
 
 // a packaged build does not take debugging switches (Node's are off by fuses).
 // Chromium takes them with one dash or two, so both spellings are checked,
@@ -99,7 +107,7 @@ if (typeof state.lastDir !== 'string') state.lastDir = null;
 if (!plain(state.current) || typeof state.current.path !== 'string') state.current = null;
 // (only song files: what the page may open again without the Open dialog)
 state.files = plain(state.files) ? Object.fromEntries(Object.entries(state.files)
-  .filter(([p, c]) => path.isAbsolute(p) && /\.mtk$/i.test(p) && plain(c))) : {};
+  .filter(([p, c]) => path.isAbsolute(p) && SONG_FILE.test(p) && plain(c))) : {};
 if (!plain(state.bounds)) state.bounds = null;
 // (a new file renamed over the old one: a crash while writing leaves the old one)
 const saveState = () => {
@@ -116,7 +124,7 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 // ---- song files given on the command line: paths (relative to where the
 // program was started) or file:// URIs, as file managers pass them ----
-const SONG_EXT = /\.(mtk|mid|midi|rmi)$/i;
+const SONG_EXT = new RegExp(`\\.(${[...SONGS, 'mid', 'midi', 'rmi'].join('|')})$`, 'i');
 // returns the song files, and messages for what can't be opened
 function songArgs(argv, cwd) {
   const out = [], bad = [];
@@ -129,7 +137,7 @@ function songArgs(argv, cwd) {
     } else if (/^[a-z][a-z0-9+.-]+:\/\//i.test(a)) { bad.push(`Only files on this computer can be opened (${a.slice(0, 80)})`); continue; }
     p = path.resolve(cwd || process.cwd(), p);
     if (SONG_EXT.test(p)) out.push(p);
-    else if (fs.existsSync(p) && !fs.statSync(p).isDirectory()) bad.push(`${path.basename(p)} is not a song (.mtk) or MIDI file`);
+    else if (fs.existsSync(p) && !fs.statSync(p).isDirectory()) bad.push(`${path.basename(p)} is not a song (${SONGS.map((k) => `.${k}`).join(', ')}) or MIDI file`);
   }
   return { out, bad };
 }
@@ -784,8 +792,7 @@ handle('open-file', async () => {
   popupOpens();
   const r = await dialog.showOpenDialog(win, {
     defaultPath: startDir(),
-    // (GTK's filters tell upper from lower case)
-    filters: [{ name: 'Songs and MIDI files', extensions: ['mtk', 'MTK', 'Mtk', 'mid', 'MID', 'Mid', 'midi', 'MIDI', 'rmi', 'RMI'] }, { name: 'All files', extensions: ['*'] }],
+    filters: [{ name: 'Songs and MIDI files', extensions: [...SONGS, 'mid', 'midi'].flatMap(cases).concat('rmi', 'RMI') }, { name: 'All files', extensions: ['*'] }],
     properties: ['openFile'],
   });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -809,7 +816,7 @@ handle('read-file', async (p) => {
 // the joiner of emoji
 const NAME_JUNK = /(?!\u200d)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 async function saveDialog(name, kind, dir = null) {
-  const ext = isKind(kind) ? kind : 'mtk';
+  const ext = isKind(kind) ? kind : SONGS[0];
   // (a name that is only the extension would be a hidden file with no name)
   const withExt = (n) => (n.toLowerCase() === `.${ext}` ? `song.${ext}` : n.toLowerCase().endsWith(`.${ext}`) ? n : `${n}.${ext}`);
   // (no leading dots: a hidden file; at most 200 bytes, as file systems allow 255)
@@ -846,12 +853,12 @@ async function saveDialog(name, kind, dir = null) {
 const tooBig = () => new Error('The song is too big to save (over 64 MB)');
 handle('save-file', async ({ name, data, kind } = {}) => {
   if (!(data instanceof Uint8Array)) throw new Error('Nothing to save');
-  if (kind === 'mtk' && data.length > MAX_SONG) throw tooBig();
+  if (isSong(kind) && data.length > MAX_SONG) throw tooBig();
   const g = generation;
   const p = await saveDialog(name, kind);
   if (!p) return null;
   await writeSong(p, data);
-  if (kind === 'mtk') {
+  if (isSong(kind)) {
     allowed.add(p);
     // (the page was reloaded meanwhile, after a crash: it has its own song now)
     if (g === generation) setCurrent(p);
@@ -867,8 +874,9 @@ handle('write-file', async (p, data) => {
   let expect = null;
   if (data.length > MAX_SONG) throw tooBig();
   if (typeof p !== 'string' || !allowed.has(p)) {
-    const ok = typeof p === 'string' && path.isAbsolute(p) && /\.mtk$/i.test(p);
-    p = await saveDialog(ok ? path.basename(p) : 'song.mtk', 'mtk', ok ? path.dirname(p) : null);
+    const ok = typeof p === 'string' && path.isAbsolute(p) && SONG_FILE.test(p);
+    const kind = ok ? songKind(p) : SONGS[0];
+    p = await saveDialog(ok ? path.basename(p) : `song.${kind}`, kind, ok ? path.dirname(p) : null);
     if (!p) return null;
     allowed.add(p);
   } else if (!await changedOnDisk(p)) {
@@ -882,7 +890,7 @@ handle('write-file', async (p, data) => {
     });
     if (q.response === 2) return null;
     if (q.response === 1) {
-      p = await saveDialog(path.basename(p), 'mtk', path.dirname(p));
+      p = await saveDialog(path.basename(p), songKind(p), path.dirname(p));
       if (!p) return null;
       allowed.add(p);
     }
@@ -904,7 +912,7 @@ handle('set-current', (p) => {
 // changes in the window, such a file is not overwritten without the Save
 // dialog; otherwise the page opens the file as it is now.
 handle('last-file', async (p, unsaved) => {
-  if (typeof p !== 'string' || !path.isAbsolute(p) || !/\.mtk$/i.test(p)) return null;
+  if (typeof p !== 'string' || !path.isAbsolute(p) || !SONG_FILE.test(p)) return null;
   const c = Object.hasOwn(state.files, p) ? state.files[p]
     : state.current?.path === p && state.current.mtimeMs ? state.current : null;     // (a state file of an older version)
   if (!c) return null;
@@ -922,7 +930,7 @@ handle('last-file', async (p, unsaved) => {
 
 // a file dropped on the window (the path comes from the dropped File itself)
 handle('dropped', async (p) => {
-  if (typeof p !== 'string' || !path.isAbsolute(p) || !SONG_EXT.test(p)) throw new Error('Only .mtk songs and MIDI files can be opened');
+  if (typeof p !== 'string' || !path.isAbsolute(p) || !SONG_EXT.test(p)) throw new Error(`Only songs (${SONGS.map((k) => `.${k}`).join(', ')}) and MIDI files can be opened`);
   allowed.add(p);
   remember(p);
   return fileResult(p);

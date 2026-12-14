@@ -16,6 +16,7 @@ import { MsxPlayer } from './msx/player.js';
 export const PLAYERS = { msx: MsxPlayer };
 
 export function createPlayer(system, sampleRate, data, hz) {
-  const P = PLAYERS[system] || PLAYERS.msx;
+  const P = Object.hasOwn(PLAYERS, system) && PLAYERS[system];
+  if (!P) throw new Error(`No player for the system "${system}"`);
   return new P(sampleRate, data, hz);
 }

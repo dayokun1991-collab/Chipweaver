@@ -1,5 +1,6 @@
 // MIDI: play and record from a MIDI keyboard (Web MIDI), and import .mid
 // files onto the three MSX voices.
+import { MSX } from '../systems/msx.js';
 import { NOTE_OFF, SCCINS, Song, clamp } from '../mtk.js';
 import { sccDefaults } from '../sccdefaults.js';
 import { parseMidi, midiToSong, defaultVoices, fromMidiNote } from '../midifile.js';
@@ -167,7 +168,7 @@ $('mi-go').addEventListener('click', (e) => {
   if (cut) parts.push(`the last ${cut} rows did not fit`);
   if (clamped) parts.push(`${clamped} note${clamped === 1 ? '' : 's'} outside C-1..B-8 moved into it`);
   if (parsed.truncated) parts.push('the file was cut short');
-  loadSong(song, parts.join('; ').trim(), null, { saved: false });
+  loadSong(song, parts.join('; ').trim(), null, { saved: false, system: MSX });   // (an MSX song)
   updateTitle();
 });
 

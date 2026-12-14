@@ -1,9 +1,12 @@
 // Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
 import { clamp, MAXPAT } from './mtk.js';
 import { sccDefaults } from './sccdefaults.js';
-import { DEFAULT_SYSTEM, systemById, SYSTEMS } from './systems/index.js';
+import { DEFAULT_SYSTEM, systemById, SYSTEMS, systemOfFile, SONG_EXTS } from './systems/index.js';
 
-export { SYSTEMS, systemById };
+export { SYSTEMS, systemById, systemOfFile, SONG_EXTS };
+// a song file's name, as "song.mtk" ends ("mtk|…", for a RegExp)
+export const songExtRe = () => SONG_EXTS.join('|');
+export const feature = (f) => !!app.system.features?.[f];
 
 export const $ = (id) => document.getElementById(id);
 export const hex = (v, n = 2) => v.toString(16).toUpperCase().padStart(n, '0');
@@ -40,6 +43,7 @@ export function keyOf(e) {
 
 export const app = {
   starting: true,              // until the song from last time is loaded
+  keepAutosave: false,         // the autosave is of a system this version doesn't have: not replaced
   system: DEFAULT_SYSTEM,      // the system the song is for (systems/index.js)
   song: DEFAULT_SYSTEM.newSong(),
   pat: 0,                      // the pattern being edited
@@ -108,6 +112,10 @@ export const chipLabel = (chip) => app.system.chips[chip].label;
 export const chipShown = (chip) => chip.voices.some((v) => v < voiceCount());
 // the voice a chip's instruments are heard on first
 export const firstVoiceOf = (chip) => app.system.chips[chip].voices[0];
+// an instrument's bank (its chip's: the id before its first instrument) and
+// the instrument a voice plays, from its number there (1-15)
+export const insBank = (i) => app.system.chips[insChip(i)].bank;
+export const voiceIns = (v, n) => app.system.chips[chipOf(v)].bank + n;
 // the class of a voice's or instrument's chip in the views (none for the first
 // chip; on the MSX ' scc')
 const firstChip = () => Object.keys(app.system.chips)[0];
@@ -124,7 +132,8 @@ export const isSccIns = (i) => insChip(i) === 'scc';
 // the instrument bank a voice plays from: an instrument id there with the same number
 export function insForVoice(i, v) {
   const from = app.system.chips[insChip(i)], to = app.system.chips[chipOf(v)];
-  return clamp(i - from.bank, 1, to.count) + to.bank;
+  const n = i - from.bank;
+  return (n >= 1 && n <= to.count ? n : 1) + to.bank;
 }
 // select an instrument (an SCC one also selects its first step's waveform for the editor)
 // Every window then shows it (the instrument panel, its bank tab, the piano roll
@@ -183,6 +192,7 @@ export const audio = {
 };
 
 function onAudioMessage(m) {
+  if (m.type === 'error') { showStatus(`Sound: ${m.message}`, 8000); return; }
   if (m.type === 'pos') {
     app.playing = m.playing;
     app.playRow = m.playing ? m.row : -1;
@@ -212,7 +222,7 @@ export function play(fromRow = false) {
   if (app.mode === 'pat') {
     audio.cmd({ type: 'playpat', pat: app.pat, row: fromRow ? app.row : 0 });
   } else {
-    audio.cmd({ type: 'play', mode: 1, ord: app.ord, row: fromRow ? app.row : 0 });
+    audio.cmd({ type: 'play', ord: app.ord, row: fromRow ? app.row : 0 });
   }
 }
 export function stop() { audio.cmd({ type: 'stop' }); }
@@ -221,12 +231,12 @@ export function togglePlay() { if (app.playing) stop(); else play(); }
 export async function jam(note, voice, cut = 0xff, ins = app.ins) {
   // while the song plays, a held preview would keep sounding over it: keep it short
   if (app.playing && cut === 0xff) cut = 18;
-  await audio.cmd({ type: 'jam', ch: voice, note, iv: (ins & 15) << 4, fl: 0, par: 0, cut });
+  await audio.cmd({ type: 'jam', ch: voice, note, ins, cut });   // (the player knows its instruments)
 }
 // preview 96 instrument bytes (a library sound) without putting them in the song
 // (sample: { len, data } packed 4-bit, the sound's own sample drum)
 export async function jamPreset(bytes, note, voice, cut = 0xff, sample = null) {
-  if (isSccVoice(voice)) voice = 0;           // library sounds are PSG instruments
+  if (isSccVoice(voice)) voice = 0;           // library sounds are PSG instruments (an MSX tool)
   if (app.playing && cut === 0xff) cut = 18;
   await audio.cmd({ type: 'jamdata', ch: voice, note, bytes: Array.from(bytes), cut, ...(sample ? { sample: Array.from(sample.data), slen: sample.len } : {}) });
 }
@@ -251,6 +261,7 @@ export function songChanged() {
   audio.send({ type: 'song', data: app.song.data });
   app.saved = false;
   app.changes++;
+  app.keepAutosave = false;                  // (your changes are what is kept now)
   updateTitle();
   autosave();
   // views that sum up the song (its length) catch up once the edits pause
@@ -300,6 +311,7 @@ export function undoRedo(redo) {
 export function setSystem(system) {
   if (system === app.system) return;
   app.system = system;
+  app.scc = false;                           // (the MSX's optional SCC: its prepare() sets it for a song)
   app.mute = new Array(system.maxVoices).fill(false);
   app.mixer = { gain: new Array(system.maxVoices).fill(1), pan: new Array(system.maxVoices).fill(0) };
   app.ch = 0; app.rollVoice = 0; app.col = 0;
@@ -309,9 +321,11 @@ export function setSystem(system) {
   emit('onSystem');
 }
 
-// opts.system: the song's system (else the one now)
+// opts.system: the song's system (else the one now); opts.keep: the autosave
+// stays as it is until the song is changed (see app.keepAutosave)
 export function loadSong(song, label, rack = null, opts = {}) {
   stop();
+  app.keepAutosave = !!opts.keep;
   if (opts.system) setSystem(opts.system);
   app.song = song;
   app.changes++;
@@ -457,7 +471,7 @@ export function autosave() {
 export function saveNow() {
   clearTimeout(saveTimer);
   // (not while the page starts: the song from last time is not loaded yet)
-  if (app.noAutosave || app.starting) return;
+  if (app.noAutosave || app.starting || app.keepAutosave) return;
   try {
     const b = app.system.songToFile(app.song, app);   // (MSX, SCC off: its starting sounds go, your own stay)
     let s = '';
@@ -485,9 +499,10 @@ export function restoreSong() {
   try {
     const j = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
     if (!j) return null;
-    // (an autosave of an older version: an MSX song)
+    // (an autosave of an older version: an MSX song; of a system this version
+    // doesn't have: left as it is, see app.keepAutosave)
     const system = j.system === undefined ? DEFAULT_SYSTEM : systemById(j.system);
-    if (!system) return null;
+    if (!system) return { unknown: String(j.system) };
     const bin = atob(j.mtk);
     const b = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);

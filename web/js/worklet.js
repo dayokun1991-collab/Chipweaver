@@ -26,9 +26,12 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
   command(m) {
     const p = this.player;
     switch (m.type) {
-      case 'system': if (m.system !== this.system) this.use(m.system); break;
+      case 'system':
+        if (m.system === this.system) break;
+        try { this.use(m.system); } catch (err) { this.port.postMessage({ type: 'error', message: err.message }); }
+        break;
       case 'song': p.setSong(m.data); break;
-      case 'play': p.playSong(m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: 1 }); break;
+      case 'play': p.playSong(m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: 1 }); break;   // (a pattern: 'playpat')
       case 'playpat': p.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, pat: m.pat, row: m.row, playing: 2 }); break;
       case 'stop': p.stop(); this.port.postMessage({ type: 'pos', ...p.stoppedAt() }); break;
       case 'mix': p.setMix(m.gain, m.pan); break;

@@ -2,8 +2,8 @@
 import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
-  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
-  play, stop, isSccIns, insLabel, selectIns, keyOf, punctOf } from '../core.js';
+  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
+  play, stop, insLabel, selectIns, keyOf, punctOf } from '../core.js';
 
 const grid = $('grid');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
@@ -47,7 +47,11 @@ function renderHead() {
     h += `<div class="ch${voiceCss(ch)}" data-ch="${ch}"><span>${voiceName(ch)}</span>${tag}<meter min="0" max="16" value="0"></meter></div>`;
   }
   $('chan-head').innerHTML = h;
-  $('view-tracker').classList.toggle('scc-on', voiceCount() > 3);   // (wider: the MSX with the SCC)
+  // more than 3 voices: each as wide as its columns, scrolling sideways (the MSX with the SCC)
+  const n = voiceCount(), view = $('view-tracker');
+  view.classList.toggle('scc-on', n > 3);
+  view.style.setProperty('--voices', n);
+  view.style.setProperty('--wide', Array.from({ length: n }, (_, v) => (lastCol(v) > 5 ? '18.5ch' : '12.5ch')).join(' '));
 }
 
 function render() {
@@ -130,9 +134,9 @@ function updateHint() {
     const pre = two ? 'Effect column 2 (applied after the note and column 1): ' : '';
     if (c.fx != null) {
       let [code, name, desc] = FX[c.fx];
-      // on the SCC voices the noise number is the waveform number
-      if (c.fx === 8 && app.ch === 7) { name = 'Waveform'; desc = 'does nothing on voice H: the SCC chip gives H the same waveform as G (set it on G)'; }
-      else if (c.fx === 8 && isSccVoice(app.ch)) { name = 'Waveform'; desc = 'waveform xx (20 or more = the instrument\'s)'; }
+      // an effect that does something else on this voice (the MSX's SCC: 8xx is the waveform)
+      const own = app.system.fxHint?.(c.fx, app.ch);
+      if (own) [name, desc] = own;
       h = `${pre}<b>${code} ${name}</b> — ${desc}. Here: ${hex(c.fx, 1)}${hex(c.param)}.`;
     } else h = pre + COL_HINTS[3];
   }

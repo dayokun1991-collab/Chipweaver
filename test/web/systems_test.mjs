@@ -3,7 +3,7 @@
 // audio worklet and the exporter drive it. The MSX player also sounds exactly
 // as the engine and sound chips it is made of.
 import { readFileSync } from 'node:fs';
-import { SYSTEMS, DEFAULT_SYSTEM, systemById } from '../../web/js/systems/index.js';
+import { SYSTEMS, DEFAULT_SYSTEM, systemById, systemOfFile } from '../../web/js/systems/index.js';
 import { PLAYERS, createPlayer } from '../../web/js/systems/audio.js';
 import { Synth } from '../../web/js/synth.js';
 
@@ -18,15 +18,20 @@ for (const sys of SYSTEMS) {
   const t = (what) => `${sys.id}: ${what}`;
   check(systemById(sys.id) === sys, t('found by its id'));
   for (const k of ['id', 'name', 'title', 'voiceNames', 'fileExt', 'fileKind', 'demo']) check(typeof sys[k] === 'string' && sys[k], t(`has ${k}`));
-  for (const k of ['voiceCount', 'chipOf', 'insChip', 'insLabel', 'lastColumn', 'newSong', 'songFromFile', 'songToFile', 'prepare']) check(typeof sys[k] === 'function', t(`has ${k}()`));
+  for (const k of ['voiceCount', 'chipOf', 'insChip', 'insLabel', 'lastColumn', 'newSong', 'isSongFile', 'songFromFile', 'songToFile', 'prepare']) check(typeof sys[k] === 'function', t(`has ${k}()`));
   check(sys.voiceNames.length >= sys.maxVoices, t('a name for every voice'));
   check(Array.isArray(sys.rates) && sys.rates.length && sys.rates.every((r) => r.hz > 0 && r.label), t('frame rates'));
   check(Array.isArray(sys.exports) && sys.exports.every((f) => sys.exportAbout[f]), t('every export is described'));
   check(sys.exports.includes('wav'), t('exports WAV (every player renders sound)'));
+  // the tracker: one hex digit per instrument, and a cell with one or two effect columns
+  for (let v = 0; v < sys.maxVoices; v++) check([5, 8].includes(sys.lastColumn(v)), t(`voice ${v}: 1 or 2 effect columns`));
+  // its tools: each one the page can hide
+  const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+  for (const f of Object.keys(sys.features || {})) check(html.includes(`data-feature="${f}"`), t(`feature ${f} is in the page`));
   // the chips: their voices cover every voice once, their instruments come back to them
   const seen = [];
   for (const [id, chip] of Object.entries(sys.chips)) {
-    check(chip.label && chip.name && chip.voices.length && chip.count > 0, t(`chip ${id} described`));
+    check(chip.label && chip.name && chip.voices.length && chip.count > 0 && chip.count <= 15, t(`chip ${id} described (1-15 instruments)`));
     for (const v of chip.voices) { seen.push(v); check(sys.chipOf(v) === id, t(`voice ${v} is on ${id}`)); }
     for (let i = chip.bank + 1; i <= chip.bank + chip.count; i++) check(sys.insChip(i) === id, t(`instrument ${i} is for ${id}`));
   }
@@ -41,6 +46,7 @@ for (const sys of SYSTEMS) {
   sys.prepare(song, app, {});
   const back = sys.songFromFile(sys.songToFile(song, app));
   check(back.getCell(0, 0, 0).note === 25, t('a note survives the file'));
+  check(sys.isSongFile(sys.songToFile(song, app)) && systemOfFile(sys.songToFile(song, app)) === sys, t('its files are known as its own'));
   let bad = false;
   try { sys.songFromFile(new Uint8Array(16)); } catch { bad = true; }
   check(bad, t('a file that is not a song is refused'));

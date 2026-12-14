@@ -51,10 +51,10 @@
       <select id="system"></select></label>
     <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-    <label title="Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)"><span class="sr">MSX speed</span>
+    <label id="hz-label" title="Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)"><span class="sr">Frame rate</span>
       <select id="hz"><option value="60">60 Hz</option><option value="50">50 Hz</option></select></label>
     <label class="vol" title="Master volume"><span class="sr">Master volume</span><input id="volume" type="range" min="0" max="100" value="80"></label>
-    <button id="btn-sfx" class="vbtn" aria-pressed="false" aria-controls="sfx-panel" title="Sound effect tester: fire instruments over the music like a game does">SFX</button>
+    <button id="btn-sfx" data-feature="sfx" class="vbtn" aria-pressed="false" aria-controls="sfx-panel" title="Sound effect tester: fire instruments over the music like a game does">SFX</button>
     <button id="btn-midi" class="vbtn" aria-pressed="false" title="Play and record with a MIDI keyboard">MIDI</button>
     <button id="btn-help" title="Keys and effects" aria-label="Help">?</button>
   </nav>
@@ -73,7 +73,7 @@
           <label class="field">Speed <input id="song-speed" type="number" min="1" max="31" title="Frames per row (lower = faster)"></label>
           <label class="field">Steps <input id="song-rows" type="number" min="1" max="64" title="Steps (rows) per pattern"></label>
         </div>
-        <label class="check" title="The Konami SCC sound cartridge (as in Nemesis 2 and Space Manbow): 5 more voices, D-H, that play 32-step waveforms. On a real MSX the SCC cartridge must be in a slot."><input type="checkbox" id="song-scc"> Konami SCC: voices D–H</label>
+        <label class="check" data-feature="scc" title="The Konami SCC sound cartridge (as in Nemesis 2 and Space Manbow): 5 more voices, D-H, that play 32-step waveforms. On a real MSX the SCC cartridge must be in a slot."><input type="checkbox" id="song-scc"> Konami SCC: voices D–H</label>
         <label class="field">Groove <input id="song-groove" placeholder="off – e.g. 8 4 for swing" spellcheck="false" title="Frames per row, taking turns (up to 8 numbers). Replaces Speed while set; empty = off"></label>
         <p class="note" id="song-info"></p>
       </details>
@@ -86,7 +86,7 @@
         <div class="ins-list" id="ins-list" role="listbox" aria-label="Instruments"></div>
         <p class="note">Click to select (the piano keys play it). Drag onto a channel rack line to give it this instrument, or onto the rack to add a line.</p>
       </details>
-      <details open>
+      <details open data-feature="library">
         <summary>Sound library</summary>
         <div class="lib-cats" id="lib-cats" role="group" aria-label="Sound types"></div>
         <div class="lib-list" id="lib-list" role="listbox" aria-label="Library sounds"></div>
@@ -215,7 +215,7 @@
       </div>
       <div class="steps" id="steps"></div>
       <p class="note">Drag the volume bars. Values: click and type, or use the mouse wheel.</p>
-      <div class="scc-only wave-edit" id="wave-edit">
+      <div class="scc-only wave-edit" id="wave-edit" data-feature="waves">
         <div class="fields">
           <label class="field" title="The WAV row picks a waveform for each step">Waveform <select id="wave-num"></select></label>
           <label class="field">Shape <select id="wave-preset"><option value="">Load a shape…</option></select></label>
@@ -241,7 +241,7 @@
         <label class="field" title="After its last step, carry on with another instrument's steps: chain instruments for sounds longer than 16 steps">Then play <select id="ins-next"></select></label>
         <span class="note" id="ins-chain"></span>
       </div>
-      <div class="fields psg-only">
+      <div class="fields psg-only" data-feature="samples">
         <label class="field" title="Play a sampled drum through this voice's volume register when a note starts (the note's pitch does not change it)">Sample drum <select id="ins-smp"></select></label>
         <span class="note" id="smp-info"></span>
       </div>

@@ -166,9 +166,10 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 
 /* tracker */
 .toolbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 6px; }
-.chan-head, .prow { display: grid; grid-template-columns: 3.2ch repeat(3, minmax(0, 1fr)); gap: 6px; }
+.chan-head, .prow { display: grid; grid-template-columns: 3.2ch repeat(var(--voices, 3), minmax(0, 1fr)); gap: 6px; }
 .trk-scroll { overflow-x: auto; }
-.scc-on .chan-head, .scc-on .prow { grid-template-columns: 3.2ch repeat(3, 18.5ch) repeat(5, 12.5ch); }
+/* (each voice as wide as its columns: --wide, set by the tracker) */
+.scc-on .chan-head, .scc-on .prow { grid-template-columns: 3.2ch var(--wide, repeat(3, 18.5ch) repeat(5, 12.5ch)); }
 .scc-on .chan-head { font: 700 13.5px var(--mono); padding: 0 6px; box-sizing: border-box; }
 .scc-on .chan-head .ch { min-width: 0; }
 .scc-on .chan-head, .scc-on .grid { width: max-content; min-width: 100%; }
@@ -328,3 +329,6 @@ progress { width: 100%; }
 .wave-edit canvas { display: block; width: 100%; max-width: 512px; aspect-ratio: 4 / 1; background: var(--bg2, #111); border-radius: 4px; cursor: crosshair; touch-action: none; }
 .wave-edit .fields { align-items: flex-end; }
 .ins-bank[hidden] { display: none; }
+
+/* a tool the song's system doesn't have (systems/*.js features) */
+.no-feature { display: none !important; }
