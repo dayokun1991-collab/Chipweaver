@@ -41,7 +41,7 @@ jobs:
             out: dist/linux-unpacked
             exe: dist/linux-unpacked/msxtrack-studio
           - os: macos
-            runner: macos-14
+            runner: macos-latest
             target: --mac dir --universal
             out: dist/mac-universal
             exe: dist/mac-universal/MSXTRACK Studio.app/Contents/MacOS/MSXTRACK Studio
@@ -95,6 +95,8 @@ jobs:
 
   assemble:
     needs: build
+    # (a system that did not build is left out, and the job says so)
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -113,8 +115,12 @@ jobs:
           STEAM_DEPOT_LINUX: ${{ secrets.STEAM_DEPOT_LINUX }}
           STEAM_DEPOT_MACOS: ${{ secrets.STEAM_DEPOT_MACOS }}
         run: |
-          for os in windows linux macos; do mkdir -p "u/$os" && tar -C "u/$os" -xzf "built/steam-$os.tgz"; done
-          node desktop/steam/make-steam.cjs --windows u/windows --linux u/linux --macos u/macos --desc "MSXTRACK Studio ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
+          set -- 
+          for os in windows linux macos; do
+            if [ -f "built/steam-$os.tgz" ]; then mkdir -p "u/$os" && tar -C "u/$os" -xzf "built/steam-$os.tgz" && set -- "$@" "--$os" "u/$os"
+            else echo "::warning::no $os build: it is not in the Steam folder"; fi
+          done
+          node desktop/steam/make-steam.cjs "$@" --desc "MSXTRACK Studio ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
           tar -C desktop/steam/out -czf steam.tgz .
       - uses: actions/upload-artifact@v4
         with:
