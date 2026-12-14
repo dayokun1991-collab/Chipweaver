@@ -4,17 +4,22 @@ name: Steam build
 # Steam upload (desktop/steam/make-steam.cjs). Run it by hand (Actions >
 # Steam build > Run workflow) or by pushing a tag v1.2.3. The result is the
 # "steam" artifact: content/{windows,linux,macos}, scripts/app_build.vdf and
-# LAUNCH.txt. Nothing is uploaded to Steam here.
+# LAUNCH.txt. Nothing is uploaded to Steam here. A tag must match the version
+# in desktop/package.json and needs all three systems; a run by hand packs
+# the systems that built (with a warning for the others).
 #
 # Optional repository secrets:
 #   STEAM_APP_ID, STEAM_DEPOT_WINDOWS, STEAM_DEPOT_LINUX, STEAM_DEPOT_MACOS
-#     the ids in app_build.vdf (they are not secret, but are kept there)
+#     the ids in app_build.vdf (they are not secret, but are kept there);
+#     each is the number Steamworks shows (they are never guessed)
 #   CSC_LINK, CSC_KEY_PASSWORD
 #     a macOS "Developer ID Application" certificate (.p12, base64): signs the app
 #   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
 #     notarizes it (needs the certificate too)
 #   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD
-#     a Windows code signing certificate (.pfx, base64)
+#     a Windows code signing certificate (.pfx, base64). Certificates issued
+#     since mid-2023 live on a hardware token or a cloud service and cannot be
+#     exported as a .pfx: for those, see electron-builder's win.azureSignOptions.
 
 on:
   workflow_dispatch:
@@ -23,6 +28,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: steam-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -47,10 +56,16 @@ jobs:
             exe: dist/mac-universal/MSXTRACK Studio.app/Contents/MacOS/MSXTRACK Studio
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: 22
+      - name: A tag matches the program's version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          v=$(node -p "require('./desktop/package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME but desktop/package.json has version $v"; exit 1; }
       - name: Install
         working-directory: desktop
         run: npm ci
@@ -60,34 +75,43 @@ jobs:
         env:
           CSC_LINK: ${{ matrix.os == 'macos' && secrets.CSC_LINK || matrix.os == 'windows' && secrets.WIN_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ matrix.os == 'macos' && secrets.CSC_KEY_PASSWORD || matrix.os == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ matrix.os == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.os == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.os == 'macos' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           # (no certificate: electron-builder must not look for one)
           [ -n "$CSC_LINK" ] || { unset CSC_LINK CSC_KEY_PASSWORD; export CSC_IDENTITY_AUTO_DISCOVERY=false; }
+          for k in APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do [ -n "${!k}" ] || unset "$k"; done
           node copy-web.cjs
           npx electron-builder ${{ matrix.target }} --publish never
       - name: macOS signature
         if: matrix.os == 'macos'
         working-directory: desktop
+        env:
+          SIGNED: ${{ secrets.CSC_LINK != '' }}
         run: |
           app="${{ matrix.out }}/MSXTRACK Studio.app"
+          # signed with the certificate: it must verify as it is (never replaced);
           # unsigned: an ad-hoc signature, which Apple silicon needs to start it at all
-          codesign --verify --deep --strict "$app" 2>/dev/null || codesign --force --deep --sign - "$app"
+          if [ "$SIGNED" != true ]; then codesign --force --deep --sign - "$app"; fi
           codesign --verify --deep --strict --verbose=2 "$app"
-          lipo -archs "$app/Contents/MacOS/MSXTRACK Studio"
+          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/MSXTRACK Studio"
       - name: Check the build (fuses, switches, it starts)
         working-directory: desktop
         shell: bash
         run: |
-          if [ "${{ matrix.os }}" = linux ]; then sudo apt-get update && sudo apt-get install -y xvfb; xvfb-run -a node check-release.cjs "${{ matrix.exe }}"
+          if [ "${{ matrix.os }}" = linux ]; then
+            sudo apt-get update && sudo apt-get install -y xvfb
+            xvfb-run -a node check-release.cjs "${{ matrix.exe }}"
+            # as Steam starts it: through msxtrack-studio.sh, as a user
+            MSXDESK_SMOKE=1 timeout 120 xvfb-run -a "${{ matrix.out }}/msxtrack-studio.sh" > smoke.txt 2>&1 || true
+            grep -q "MSXDESK READY" smoke.txt || { cat smoke.txt; echo "::error::msxtrack-studio.sh did not start the program"; exit 1; }
           else node check-release.cjs "${{ matrix.exe }}"; fi
       - name: Pack (keeping file modes and links)
         working-directory: desktop
         shell: bash
         run: tar -C "${{ matrix.out }}" -czf "../steam-${{ matrix.os }}.tgz" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: steam-${{ matrix.os }}
           path: steam-${{ matrix.os }}.tgz
@@ -99,11 +123,11 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           pattern: steam-*
           path: built
@@ -115,14 +139,15 @@ jobs:
           STEAM_DEPOT_LINUX: ${{ secrets.STEAM_DEPOT_LINUX }}
           STEAM_DEPOT_MACOS: ${{ secrets.STEAM_DEPOT_MACOS }}
         run: |
-          set -- 
+          set --
           for os in windows linux macos; do
             if [ -f "built/steam-$os.tgz" ]; then mkdir -p "u/$os" && tar -C "u/$os" -xzf "built/steam-$os.tgz" && set -- "$@" "--$os" "u/$os"
             else echo "::warning::no $os build: it is not in the Steam folder"; fi
           done
+          [ "$GITHUB_REF_TYPE" = tag ] && set -- "$@" --require windows,linux,macos
           node desktop/steam/make-steam.cjs "$@" --desc "MSXTRACK Studio ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
           tar -C desktop/steam/out -czf steam.tgz .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: steam
           path: steam.tgz

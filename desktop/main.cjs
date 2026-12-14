@@ -79,6 +79,21 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true },
 }]);
 
+// Linux: an XDG_CONFIG_HOME that is relative, or a folder that cannot be
+// made, would leave Electron without a settings folder (it stops with an
+// error); the usual ~/.config is used instead
+if (process.platform === 'linux' && process.env.XDG_CONFIG_HOME !== undefined) {
+  const x = process.env.XDG_CONFIG_HOME;
+  let ok = path.isAbsolute(x);
+  if (ok) { try { fs.mkdirSync(x, { recursive: true }); fs.accessSync(x, fs.constants.W_OK); } catch { ok = false; } }
+  if (!ok) {
+    const home = os.homedir();
+    delete process.env.XDG_CONFIG_HOME;      // (also for what this program starts)
+    app.setPath('appData', path.join(home, '.config'));
+    app.setPath('userData', path.join(home, '.config', app.getName()));
+  }
+}
+
 // only one copy runs: opening another song file hands it to the open window
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -285,7 +300,7 @@ const PATH_VARS = ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA
 // an unpacked build (Steam, a zip) has no desktop entry to give it one
 function windowIcon() {
   if (process.platform !== 'linux') return {};
-  const f = PACKAGED ? path.join(process.resourcesPath, 'icon.png') : path.join(__dirname, 'build', 'icon.png');
+  const f = PACKAGED ? path.join(process.resourcesPath, 'icon.png') : path.join(__dirname, 'build', 'window-icon.png');
   return fs.existsSync(f) ? { icon: f } : {};
 }
 
@@ -305,7 +320,11 @@ function outsideEnv() {
   // not for other programs (the Steam runtime keeps the system's own paths in
   // SYSTEM_LD_LIBRARY_PATH and SYSTEM_PATH)
   if (env.SteamAppId || env.SteamGameId || env.STEAM_RUNTIME) {
-    delete env.LD_PRELOAD;
+    // (only the overlay: a preload of the user's own stays)
+    if (env.LD_PRELOAD !== undefined) {
+      const kept = env.LD_PRELOAD.split(/[: ]/).filter((p) => p && !/gameoverlayrenderer\.so$/.test(p));
+      if (kept.length) env.LD_PRELOAD = kept.join(':'); else delete env.LD_PRELOAD;
+    }
     for (const [k, sys] of [['LD_LIBRARY_PATH', 'SYSTEM_LD_LIBRARY_PATH'], ['PATH', 'SYSTEM_PATH']]) {
       if (env[sys] === undefined) continue;
       if (env[sys]) env[k] = env[sys]; else delete env[k];
@@ -319,14 +338,40 @@ function openOutside(target) {
   // (the tests see what would be opened)
   if ((!PACKAGED || TEST_BUILD) && typeof globalThis.openOutsideHook === 'function') { globalThis.openOutsideHook(target); return; }
   if (process.platform === 'linux') {
-    try {
-      const c = spawn('xdg-open', [target], { env: outsideEnv(), detached: true, stdio: 'ignore' });
-      c.on('error', () => viaShell(target));       // (no xdg-open)
-      c.unref();
-      return;
-    } catch { /* below */ }
+    // Started by Steam: a browser started from here would be one of this
+    // program's processes to Steam, which would show it as running (and
+    // count the time) until the browser is closed too. The desktop portal
+    // starts the browser on its own; xdg-open when there is no portal.
+    if (underSteam() && /^https?:/i.test(target)) {
+      try {
+        const c = spawn('gdbus', portalArgs(target), { env: outsideEnv(), stdio: 'ignore' });
+        let done = false;
+        const fallback = () => { if (!done) { done = true; xdgOpen(target); } };
+        c.on('error', fallback);                   // (no gdbus)
+        c.on('exit', (code) => { if (code === 0) done = true; else fallback(); });
+        return;
+      } catch { /* below */ }
+    }
+    if (xdgOpen(target)) return;
   }
   viaShell(target);
+}
+const underSteam = () => !!(process.env.SteamAppId || process.env.SteamGameId);
+// gdbus call … org.freedesktop.portal.OpenURI.OpenURI '' '<url>' {}
+// (the url as a GVariant string: in single quotes, with \ and ' escaped)
+function portalArgs(url) {
+  const v = `'${String(url).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  return ['call', '--session', '--timeout', '5', '--dest', 'org.freedesktop.portal.Desktop',
+    '--object-path', '/org/freedesktop/portal/desktop', '--method', 'org.freedesktop.portal.OpenURI.OpenURI', "''", v, '{}'];
+}
+if (!PACKAGED || TEST_BUILD) globalThis.portalArgs = portalArgs;     // (for the tests)
+function xdgOpen(target) {
+  try {
+    const c = spawn('xdg-open', [target], { env: outsideEnv(), detached: true, stdio: 'ignore' });
+    c.on('error', () => viaShell(target));       // (no xdg-open)
+    c.unref();
+    return true;
+  } catch { return false; }
 }
 
 // links the page opens in the browser: only just after a click or a key (a

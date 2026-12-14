@@ -71,7 +71,40 @@
       "target": [
         "dmg"
       ],
-      "category": "public.app-category.music"
+      "category": "public.app-category.music",
+      "fileAssociations": [
+        {
+          "ext": "mtk",
+          "name": "MSXTRACK song",
+          "description": "MSXTRACK song",
+          "mimeType": "application/x-msxtrack",
+          "role": "Editor"
+        },
+        {
+          "ext": "ptk",
+          "name": "PC Engine song",
+          "description": "PC Engine song (MSXTRACK Studio)",
+          "mimeType": "application/x-msxtrack-pce",
+          "role": "Editor"
+        },
+        {
+          "ext": "rmi",
+          "name": "RIFF MIDI file",
+          "description": "RIFF MIDI file",
+          "mimeType": "audio/x-rmid",
+          "role": "Viewer"
+        },
+        {
+          "ext": [
+            "mid",
+            "midi"
+          ],
+          "name": "MIDI file",
+          "description": "MIDI file",
+          "role": "Viewer",
+          "rank": "Alternate"
+        }
+      ]
     },
     "linux": {
       "target": [
@@ -99,7 +132,7 @@
         "to": "licenses"
       },
       {
-        "from": "build/icon.png",
+        "from": "build/window-icon.png",
         "to": "icon.png"
       }
     ],
@@ -115,7 +148,11 @@
     },
     "appImage": {
       "executableArgs": []
-    }
+    },
+    "copyright": "Copyright © 2026 MSXTRACK Studio"
   },
-  "desktopName": "msxtrack-studio.desktop"
+  "desktopName": "msxtrack-studio.desktop",
+  "author": {
+    "name": "MSXTRACK Studio"
+  }
 }

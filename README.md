@@ -458,7 +458,9 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
 * "Save the changes?" when you close the window or open another song with
   unsaved changes; **Don't Save** really throws them away, including the
   autosave
-* `.mtk`, MIDI and `.rmi` files opening in it from the file manager, from
+* `.mtk`, `.ptk`, MIDI and `.rmi` files opening in it from the file manager
+  (once an installer or the AppImage has registered them; not a Steam
+  install on Windows or Linux), from
   the command line (paths or `file://` URIs) or by dropping them on the
   window. There is one window: a second launch hands its file to the
   running one (after any question or Save dialog that is up).
@@ -524,20 +526,39 @@ copy in the temporary folder.
 `npm run dist:steam` builds the unpacked program for this system and puts it
 in `desktop/steam/out` with the SteamPipe script (`desktop/steam/make-steam.cjs`):
 `content/<system>` is a depot's files, `scripts/app_build.vdf` uploads them
-(`steamcmd +login <account> +run_app_build …/app_build.vdf +quit`) and
-`LAUNCH.txt` lists the launch options to set in Steamworks: `MSXTRACK
-Studio.exe` (Windows), `msxtrack-studio.sh` (Linux) and `MSXTRACK
-Studio.app` (macOS). The ids come from `STEAM_APP_ID` and
-`STEAM_DEPOT_WINDOWS` / `_LINUX` / `_MACOS`. The **Steam build** workflow
-(`.github/workflows/steam.yml`, run by hand or by a `v*` tag) builds all three
-systems on their own runners, checks each one (fuses, switches, it starts), and
-gives the whole folder as the `steam` artifact; its optional secrets sign the
-macOS app (and notarize it) and the Windows one. Without them, the macOS app
-has an ad-hoc signature only. Started by Steam on Linux, links open without
-Steam's overlay and runtime libraries. The program uses no Steamworks API, so
-it needs no `steam_appid.txt` and runs without Steam too. The app icon is
-`desktop/build/icon.png` (from `icon.svg`); Steam's own store and library art
-is uploaded in Steamworks.
+(`steamcmd +login <account> +run_app_build "$PWD/scripts/app_build.vdf" +quit`,
+from that folder) and `LAUNCH.txt` lists what to set in Steamworks: the
+depots' systems, the launch options (`MSXTRACK Studio.exe` on Windows,
+`msxtrack-studio.sh` on Linux, `MSXTRACK Studio.app` on macOS, which needs
+macOS 13 or later), and setting the build live. The ids come from
+`STEAM_APP_ID` and `STEAM_DEPOT_WINDOWS` / `_LINUX` / `_MACOS`; they are never
+guessed (a missing one leaves a placeholder that steamcmd refuses, a wrong
+one is an error). The script checks each program: its files, that what must
+run can, links that stay inside it, and no installers, packages or debug
+files. On a Mac, `dist:steam` makes a program for that Mac's processor only,
+without a signature: use the workflow for the Steam build.
+
+The **Steam build** workflow (`.github/workflows/steam.yml`, run by hand or
+by a `v*` tag that matches the version in `desktop/package.json`) builds all
+three systems on their own runners (macOS: one program for Intel and Apple
+silicon), checks each one (fuses, switches, it starts; on Linux also through
+`msxtrack-studio.sh`), and gives the whole folder as the `steam` artifact. A
+tag needs all three systems; a run by hand packs the ones that built. Its
+optional secrets sign the macOS app (and notarize it) and the Windows one;
+without them the macOS app has an ad-hoc signature only.
+
+Started by Steam on Linux, web links open through the desktop portal (so the
+browser is not counted as part of the program, which would keep it "running"
+in Steam) or else `xdg-open`, without Steam's overlay and runtime libraries.
+`msxtrack-studio.sh` falls back to `--no-sandbox` also when a SUID-root
+`chrome-sandbox` cannot work (a `nosuid` drive, no-new-privileges), and to X
+when a Wayland session's display can't be reached. The program uses no
+Steamworks API, so it needs no `steam_appid.txt` and runs without Steam too.
+A Steam install runs no installer, so on Windows and Linux it does not
+register `.mtk`, `.ptk` or MIDI files with the system (songs are opened from
+the program or dragged onto it); macOS registers them from the app. The app
+icon is `desktop/build/icon.png` (from `icon.svg`; `window-icon.png` is the
+Linux window's); Steam's own store and library art is uploaded in Steamworks.
 
 Build each system's installer on that system (or in CI). A macOS build
 for other people needs signing and notarizing with an Apple developer

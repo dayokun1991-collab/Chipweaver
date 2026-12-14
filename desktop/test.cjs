@@ -678,6 +678,18 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
     return { pre: e.LD_PRELOAD ?? null, lib: e.LD_LIBRARY_PATH ?? null, path: e.PATH };
   });
   check('started by Steam, links open with the system\'s own environment', steamEnv.pre === null && steamEnv.lib === null && steamEnv.path === '/usr/bin:/bin', JSON.stringify(steamEnv));
+  const steam2 = await app.evaluate(() => {
+    const keep = { ...process.env };
+    // the container runtime: no SYSTEM_* (PATH stays), and a preload of the user's own
+    Object.assign(process.env, { SteamAppId: '480', LD_PRELOAD: '/home/me/libmine.so:/steam/ubuntu12_64/gameoverlayrenderer.so', PATH: '/usr/bin:/bin' });
+    delete process.env.SYSTEM_PATH; delete process.env.SYSTEM_LD_LIBRARY_PATH;
+    const e = globalThis.outsideEnv();
+    for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
+    Object.assign(process.env, keep);
+    return { pre: e.LD_PRELOAD ?? null, path: e.PATH, portal: globalThis.portalArgs("https://example.org/a'b\\c") };
+  });
+  check('... only Steam\'s overlay is taken out of LD_PRELOAD, and PATH stays without SYSTEM_PATH', steam2.pre === '/home/me/libmine.so' && steam2.path === '/usr/bin:/bin', JSON.stringify(steam2));
+  check('... links go to the desktop portal as a quoted string', steam2.portal.at(-2) === "'https://example.org/a\\'b\\\\c'" && steam2.portal.at(-1) === '{}', JSON.stringify(steam2.portal));
   await page.waitForTimeout(1200);
   await ev(() => { window.open('https://example.com/none'); });
   await page.mouse.click(5, 890);
