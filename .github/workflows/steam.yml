@@ -1,0 +1,123 @@
+name: Steam build
+
+# The unpacked program for each system, checked, and put together for a
+# Steam upload (desktop/steam/make-steam.cjs). Run it by hand (Actions >
+# Steam build > Run workflow) or by pushing a tag v1.2.3. The result is the
+# "steam" artifact: content/{windows,linux,macos}, scripts/app_build.vdf and
+# LAUNCH.txt. Nothing is uploaded to Steam here.
+#
+# Optional repository secrets:
+#   STEAM_APP_ID, STEAM_DEPOT_WINDOWS, STEAM_DEPOT_LINUX, STEAM_DEPOT_MACOS
+#     the ids in app_build.vdf (they are not secret, but are kept there)
+#   CSC_LINK, CSC_KEY_PASSWORD
+#     a macOS "Developer ID Application" certificate (.p12, base64): signs the app
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+#     notarizes it (needs the certificate too)
+#   WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD
+#     a Windows code signing certificate (.pfx, base64)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows
+            runner: windows-2022
+            target: --win dir
+            out: dist/win-unpacked
+            exe: dist/win-unpacked/MSXTRACK Studio.exe
+          - os: linux
+            runner: ubuntu-24.04
+            target: --linux dir
+            out: dist/linux-unpacked
+            exe: dist/linux-unpacked/msxtrack-studio
+          - os: macos
+            runner: macos-14
+            target: --mac dir --universal
+            out: dist/mac-universal
+            exe: dist/mac-universal/MSXTRACK Studio.app/Contents/MacOS/MSXTRACK Studio
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build the unpacked program
+        working-directory: desktop
+        shell: bash
+        env:
+          CSC_LINK: ${{ matrix.os == 'macos' && secrets.CSC_LINK || matrix.os == 'windows' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.os == 'macos' && secrets.CSC_KEY_PASSWORD || matrix.os == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # (no certificate: electron-builder must not look for one)
+          [ -n "$CSC_LINK" ] || { unset CSC_LINK CSC_KEY_PASSWORD; export CSC_IDENTITY_AUTO_DISCOVERY=false; }
+          node copy-web.cjs
+          npx electron-builder ${{ matrix.target }} --publish never
+      - name: macOS signature
+        if: matrix.os == 'macos'
+        working-directory: desktop
+        run: |
+          app="${{ matrix.out }}/MSXTRACK Studio.app"
+          # unsigned: an ad-hoc signature, which Apple silicon needs to start it at all
+          codesign --verify --deep --strict "$app" 2>/dev/null || codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/MSXTRACK Studio"
+      - name: Check the build (fuses, switches, it starts)
+        working-directory: desktop
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = linux ]; then sudo apt-get update && sudo apt-get install -y xvfb; xvfb-run -a node check-release.cjs "${{ matrix.exe }}"
+          else node check-release.cjs "${{ matrix.exe }}"; fi
+      - name: Pack (keeping file modes and links)
+        working-directory: desktop
+        shell: bash
+        run: tar -C "${{ matrix.out }}" -czf "../steam-${{ matrix.os }}.tgz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steam-${{ matrix.os }}
+          path: steam-${{ matrix.os }}.tgz
+          retention-days: 7
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: steam-*
+          path: built
+          merge-multiple: true
+      - name: Put the depots together
+        env:
+          STEAM_APP_ID: ${{ secrets.STEAM_APP_ID }}
+          STEAM_DEPOT_WINDOWS: ${{ secrets.STEAM_DEPOT_WINDOWS }}
+          STEAM_DEPOT_LINUX: ${{ secrets.STEAM_DEPOT_LINUX }}
+          STEAM_DEPOT_MACOS: ${{ secrets.STEAM_DEPOT_MACOS }}
+        run: |
+          for os in windows linux macos; do mkdir -p "u/$os" && tar -C "u/$os" -xzf "built/steam-$os.tgz"; done
+          node desktop/steam/make-steam.cjs --windows u/windows --linux u/linux --macos u/macos --desc "MSXTRACK Studio ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
+          tar -C desktop/steam/out -czf steam.tgz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steam
+          path: steam.tgz
+          retention-days: 30

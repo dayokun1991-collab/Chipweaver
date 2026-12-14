@@ -15,7 +15,8 @@
     "dist": "node copy-web.cjs && electron-builder --publish never",
     "dist:dir": "node copy-web.cjs && electron-builder --dir --publish never",
     "dist:test": "node copy-web.cjs && electron-builder --dir --publish never -c.directories.output=dist-test -c.electronFuses.enableNodeCliInspectArguments=true -c.extraMetadata.testBuild=true",
-    "check:release": "node check-release.cjs"
+    "check:release": "node check-release.cjs",
+    "dist:steam": "node copy-web.cjs && electron-builder --dir --publish never && node steam/make-steam.cjs"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -96,6 +97,10 @@
       {
         "from": "licenses",
         "to": "licenses"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
       }
     ],
     "publish": null,

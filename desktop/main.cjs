@@ -281,6 +281,14 @@ function zoom(d) {
 // would take this program's menu entry, or run without accessibility)
 const APPIMAGE_VARS = ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'CHROME_DESKTOP', 'NO_AT_BRIDGE', 'FC_FONTATIONS', 'GIO_LAUNCHED_DESKTOP_FILE', 'GIO_LAUNCHED_DESKTOP_FILE_PID'];
 const PATH_VARS = ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR', 'PERLLIB', 'PYTHONPATH', 'QT_PLUGIN_PATH', 'GST_PLUGIN_SYSTEM_PATH', 'GST_PLUGIN_SYSTEM_PATH_1_0'];
+// the window's icon on Linux (Windows and macOS take it from the program);
+// an unpacked build (Steam, a zip) has no desktop entry to give it one
+function windowIcon() {
+  if (process.platform !== 'linux') return {};
+  const f = PACKAGED ? path.join(process.resourcesPath, 'icon.png') : path.join(__dirname, 'build', 'icon.png');
+  return fs.existsSync(f) ? { icon: f } : {};
+}
+
 function outsideEnv() {
   const env = { ...process.env };
   const dir = env.APPDIR;
@@ -293,8 +301,19 @@ function outsideEnv() {
       if (kept.length) env[k] = kept.join(':'); else delete env[k];
     }
   }
+  // Started by Steam on Linux: its overlay library and runtime libraries are
+  // not for other programs (the Steam runtime keeps the system's own paths in
+  // SYSTEM_LD_LIBRARY_PATH and SYSTEM_PATH)
+  if (env.SteamAppId || env.SteamGameId || env.STEAM_RUNTIME) {
+    delete env.LD_PRELOAD;
+    for (const [k, sys] of [['LD_LIBRARY_PATH', 'SYSTEM_LD_LIBRARY_PATH'], ['PATH', 'SYSTEM_PATH']]) {
+      if (env[sys] === undefined) continue;
+      if (env[sys]) env[k] = env[sys]; else delete env[k];
+    }
+  }
   return env;
 }
+if (!PACKAGED || TEST_BUILD) globalThis.outsideEnv = outsideEnv;     // (for the tests)
 const viaShell = (target) => { if (/^https?:/i.test(target)) shell.openExternal(target).catch(() => {}); else shell.openPath(target); };
 function openOutside(target) {
   // (the tests see what would be opened)
@@ -458,6 +477,7 @@ function createWindow() {
   win = new BrowserWindow({
     ...lastBounds(), minWidth: 1024, minHeight: 640,
     backgroundColor: '#1e2226', show: false, title: 'MSXTRACK Studio',
+    ...windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,

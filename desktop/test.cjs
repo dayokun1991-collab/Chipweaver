@@ -668,6 +668,16 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   check('a song over 64 MB is refused', /too big/.test(bigR), bigR);
   // links from the page open in the browser only after a click or a key
   await app.evaluate(() => { globalThis.opened = []; globalThis.openOutsideHook = (u) => { globalThis.opened.push(u); }; });
+  // started by Steam: links go out without Steam's overlay and runtime libraries
+  const steamEnv = await app.evaluate(() => {
+    const keep = { ...process.env };
+    Object.assign(process.env, { SteamAppId: '480', LD_PRELOAD: '/steam/gameoverlayrenderer.so', LD_LIBRARY_PATH: '/steam/runtime/lib', SYSTEM_LD_LIBRARY_PATH: '', PATH: '/steam/runtime/bin:/usr/bin', SYSTEM_PATH: '/usr/bin:/bin' });
+    const e = globalThis.outsideEnv();
+    for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
+    Object.assign(process.env, keep);
+    return { pre: e.LD_PRELOAD ?? null, lib: e.LD_LIBRARY_PATH ?? null, path: e.PATH };
+  });
+  check('started by Steam, links open with the system\'s own environment', steamEnv.pre === null && steamEnv.lib === null && steamEnv.path === '/usr/bin:/bin', JSON.stringify(steamEnv));
   await page.waitForTimeout(1200);
   await ev(() => { window.open('https://example.com/none'); });
   await page.mouse.click(5, 890);

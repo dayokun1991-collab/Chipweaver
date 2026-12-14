@@ -519,11 +519,30 @@ system's own environment, not the AppImage's libraries or Electron's
 variables. Ended in extract-and-run mode, the AppImage leaves no extracted
 copy in the temporary folder.
 
+### Steam
+
+`npm run dist:steam` builds the unpacked program for this system and puts it
+in `desktop/steam/out` with the SteamPipe script (`desktop/steam/make-steam.cjs`):
+`content/<system>` is a depot's files, `scripts/app_build.vdf` uploads them
+(`steamcmd +login <account> +run_app_build …/app_build.vdf +quit`) and
+`LAUNCH.txt` lists the launch options to set in Steamworks: `MSXTRACK
+Studio.exe` (Windows), `msxtrack-studio.sh` (Linux) and `MSXTRACK
+Studio.app` (macOS). The ids come from `STEAM_APP_ID` and
+`STEAM_DEPOT_WINDOWS` / `_LINUX` / `_MACOS`. The **Steam build** workflow
+(`.github/workflows/steam.yml`, run by hand or by a `v*` tag) builds all three
+systems on their own runners, checks each one (fuses, switches, it starts), and
+gives the whole folder as the `steam` artifact; its optional secrets sign the
+macOS app (and notarize it) and the Windows one. Without them, the macOS app
+has an ad-hoc signature only. Started by Steam on Linux, links open without
+Steam's overlay and runtime libraries. The program uses no Steamworks API, so
+it needs no `steam_appid.txt` and runs without Steam too. The app icon is
+`desktop/build/icon.png` (from `icon.svg`); Steam's own store and library art
+is uploaded in Steamworks.
+
 Build each system's installer on that system (or in CI). A macOS build
 for other people needs signing and notarizing with an Apple developer
 account, and a Windows one should be signed to avoid SmartScreen warnings.
-There is no app icon yet (Electron's default is used), and the project has
-no license of its own yet: that choice is the author's.
+The project has no license of its own yet: that choice is the author's.
 
 ## Using songs in games: the MTKPLAY replayer
 
