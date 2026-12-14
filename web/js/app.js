@@ -1,7 +1,6 @@
 // MSXTRACK Studio: an FL Studio-style editor for MSX music.
-import { Song, MAXPAT, clamp } from './mtk.js';
+import { MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
-import { sccIsDefault } from './sccdefaults.js';
 import { renderSong, toWav, toMp3, MAX_SECONDS } from './export.js';
 import { makeRom, loadTemplate } from './rom.js';
 import { makeVgm } from './vgm.js';
@@ -10,7 +9,7 @@ import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal, updateTitle,
+  loadSong, fetchSong, SYSTEMS, systemById, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, insChip, firstVoiceOf, setVal, updateTitle,
   commitField, fileName, songLabel, discardAutosave, keyOf, punctOf,
 } from './core.js';
 import './views/browser.js';
@@ -86,7 +85,7 @@ function renderTransport() {
   setVal('bpm', bpm());
   updateLcd();
   const v = app.view;
-  $('ed-title').textContent = v === 'roll' ? `Pattern ${hex(app.pat)} · voice ${'ABCDEFGH'[app.rollVoice]}` : `Pattern ${hex(app.pat)}`;
+  $('ed-title').textContent = v === 'roll' ? `Pattern ${hex(app.pat)} · voice ${voiceName(app.rollVoice)}` : `Pattern ${hex(app.pat)}`;
 }
 registerView({ render: renderTransport, onPos: updateLcd });
 
@@ -147,7 +146,7 @@ function previewVoice() {
   if (app.view === 'roll') return app.rollVoice;
   if (app.view === 'tracker') return app.ch;
   const ch = app.rack.find((c) => c.ins === app.ins);
-  return ch ? ch.voice : (isSccIns(app.ins) ? 3 : 0);
+  return ch ? ch.voice : firstVoiceOf(insChip(app.ins));
 }
 setMidiVoice(previewVoice);
 
@@ -239,9 +238,31 @@ $('btn-redo').onclick = () => undoRedo(true);
 $('hz').onchange = (e) => { app.hz = +e.target.value; audio.send({ type: 'hz', hz: app.hz }); saveUI(); renderAll(); };
 $('volume').oninput = (e) => { audio.volume = e.target.value / 100; audio.send({ type: 'volume', volume: audio.volume }); saveUI(); renderAll(); };
 
+// the system picker: another system starts a new song for it
+function showSystem() {
+  const sel = $('system');
+  if (!sel.options.length) sel.innerHTML = SYSTEMS.map((s) => `<option value="${s.id}" title="${s.title}">${s.name}</option>`).join('');
+  sel.value = app.system.id;
+  sel.disabled = SYSTEMS.length < 2;
+  // the frame rates the system has (the MSX: 60 or 50 Hz)
+  const hz = $('hz');
+  hz.innerHTML = app.system.rates.map((r) => `<option value="${r.hz}">${r.hz} Hz</option>`).join('');
+  if (!app.system.rates.some((r) => r.hz === app.hz)) { app.hz = app.system.rates[0].hz; audio.send({ type: 'hz', hz: app.hz }); }
+  hz.value = String(app.hz);
+}
+registerView({ onSystem: showSystem });
+$('system').onchange = async (e) => {
+  const system = systemById(e.target.value);
+  if (!system || system === app.system) return;
+  if (!await confirmDiscard()) { e.target.value = app.system.id; return; }
+  try {
+    loadSong(system.blank ? await fetchSong(system.blank, system) : system.newSong(), `New ${system.name} song`, null, { system });
+  } catch (err) { e.target.value = app.system.id; showStatus(err.message); }
+};
+
 $('btn-new').onclick = async () => {
   if (!await confirmDiscard()) return;
-  try { loadSong(await fetchSong('new.mtk'), 'New song'); } catch (err) { showStatus(err.message); }
+  try { loadSong(app.system.blank ? await fetchSong(app.system.blank) : app.system.newSong(), 'New song'); } catch (err) { showStatus(err.message); }
 };
 // the desktop app (desktop/preload.cjs) gives native file dialogs; in a
 // browser this is undefined and the page uses downloads and <input type=file>
@@ -261,7 +282,7 @@ function openBytes(buf, name, path = null) {
     }
     if (tag(0) === 'MThd') openMidiImport(buf, name);
     else if (/\.(mid|midi|rmi)$/i.test(name)) showStatus(`${name} is not a MIDI file, or it is damaged`, 8000);
-    else loadSong(Song.fromMTK(buf), `Opened ${name}`, null, { path });
+    else loadSong(app.system.songFromFile(new Uint8Array(buf)), `Opened ${name}`, null, { path });
   } catch (err) { showStatus(`Could not open ${name}: ${err.message}`, 8000); }
 }
 async function openDialog() {
@@ -332,14 +353,14 @@ async function download(blob, name) {
 async function saveMTK(as = false) {
   commitField();                             // a value still being typed counts
   saveNow();                                 // (the autosave has the song as saved, whatever happens next)
-  const data = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });
+  const data = app.system.songToFile(app.song, app);
   const song = app.song, changes = app.changes;
   let where;
   try {
     if (desk && app.filePath && !as) {
       app.saving = (app.saving || 0) + 1;
       try { where = await desk.writeFile(app.filePath, data); } finally { app.saving--; }
-    } else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? fileName(app.filePath) : `${fileBase()}.mtk`);
+    } else where = await download(new Blob([data], { type: 'application/octet-stream' }), as && app.filePath ? fileName(app.filePath) : `${fileBase()}.${app.system.fileExt}`);
   } catch (err) { showStatus(`Not saved: ${err.message}`, 8000); return false; }
   if (!where) return false;                  // cancelled
   if (app.song !== song) {                   // another song was opened meanwhile: it keeps its own file
@@ -356,29 +377,31 @@ async function saveMTK(as = false) {
   app.saved = true;
   saveNow();
   updateTitle();
-  showStatus(desk ? `Saved ${fileName(where)} – it also loads on a real MSX` : 'Saved as .MTK – it also loads on a real MSX');
+  const note = app.system.savedNote ? ` – ${app.system.savedNote}` : '';
+  showStatus(desk ? `Saved ${fileName(where)}${note}` : `Saved as .${app.system.fileExt.toUpperCase()}${note}`);
   return true;
 }
 app.saver = () => saveMTK();
 $('btn-save').onclick = () => saveMTK();
 
 const dlgExport = $('dlg-export');
-const EXP_ABOUT = {
-  mp3: 'Played by the same engine and sound chip emulation as on a real MSX.',
-  wav: 'Played by the same engine and sound chip emulation as on a real MSX. Uncompressed.',
-  rom: 'A cartridge image (up to 32KB) that plays the song on any MSX, or in an emulator such as openMSX or WebMSX. SPACE stops and starts it.',
-  mid: 'The notes of each voice and instrument as MIDI tracks, for other music programs (the MSX sounds themselves stay behind).',
-  vgm: 'The sound chip\'s register writes (VGM 1.61: the AY-3-8910, and the K051649 SCC when the song uses voices D–H) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; uses the 50/60 Hz setting.',
-};
+// the formats the song's system exports (the others are hidden)
+function expFormats() {
+  const radios = [...dlgExport.querySelectorAll('input[name=fmt]')];
+  for (const r of radios) r.closest('label').hidden = !app.system.exports.includes(r.value);
+  if (!app.system.exports.includes(dlgExport.querySelector('input[name=fmt]:checked')?.value)) {
+    radios.find((r) => app.system.exports.includes(r.value)).checked = true;
+  }
+}
 function expFormat() {
   const fmt = dlgExport.querySelector('input[name=fmt]:checked').value;
-  $('exp-about').textContent = EXP_ABOUT[fmt];
+  $('exp-about').textContent = app.system.exportAbout[fmt] || '';
   $('exp-audio').hidden = fmt === 'rom' || fmt === 'vgm' || fmt === 'mid';
   $('exp-rate').closest('.field').hidden = fmt !== 'mp3';
   return fmt;
 }
 dlgExport.querySelector('.fmts').addEventListener('change', expFormat);
-$('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; expFormat(); dlgExport.showModal(); };
+$('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; expFormats(); expFormat(); dlgExport.showModal(); };
 
 async function exportMidi() {
   const mid = songToMidi(app.song, { hz: app.hz });
@@ -417,7 +440,7 @@ $('exp-go').addEventListener('click', async (e) => {
   exportStop = false;
   try {
     const onProgress = (v) => { if (exportStop) throw new Error('stopped'); prog.value = v; };
-    const audioData = await renderSong(app.song.data, {
+    const audioData = await renderSong(app.song.data, { system: app.system.id,
       hz: app.hz, loops: +$('exp-loops').value, fade: $('exp-fade').checked,
       // the mixer as you hear it: muted (or not soloed) voices are silent
       mix: $('exp-mixer').checked ? { gain: app.mixer.gain.map((g, v) => (app.mute[v] ? 0 : g)), pan: app.mixer.pan } : null,
@@ -567,6 +590,7 @@ if (desk) {
 // ---------------------------------------------------------------------------
 (async () => {
   buildPiano();
+  showSystem();
   const ui = restoreUI();
   if (ui?.mixer) {                     // older saves have 3 voices
     app.mixer.gain = app.mixer.gain.map((g, v) => ui.mixer.gain?.[v] ?? g);
@@ -578,8 +602,9 @@ if (desk) {
   if (ui?.rollVoice != null) app.rollVoice = ui.rollVoice;
   const restored = restoreSong();
   let song, saved = true, rack = null, path = null, clean, note = '';
-  if (restored) { song = restored.song; saved = restored.saved; path = restored.path; rack = ui?.rack?.length ? ui.rack : null; } else {
-    try { song = await fetchSong('demo.mtk'); } catch { song = new Song(); }
+  let system = app.system;
+  if (restored) { system = restored.system; song = restored.song; saved = restored.saved; path = restored.path; rack = ui?.rack?.length ? ui.rack : null; } else {
+    try { song = await fetchSong(system.demo, system); } catch { song = system.newSong(); }
   }
   // the desktop: the song's file may have changed on disk since last time
   if (desk && path) {
@@ -594,7 +619,7 @@ if (desk) {
       saved = false;
     } else if (saved) {                     // nothing unsaved: the file as it is now
       let ok = true;
-      try { song = Song.fromMTK(disk.data); clean = new Uint8Array(disk.data); } catch { ok = false; }
+      try { song = system.songFromFile(new Uint8Array(disk.data)); clean = new Uint8Array(disk.data); } catch { ok = false; }
       if (!ok) {                            // damaged on disk: the copy from last time, as unsaved
         note = `${name} can no longer be read: this is the copy from last time (Save replaces the file)`;
         saved = false;
@@ -609,7 +634,7 @@ if (desk) {
   }
   if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }
   app.starting = false;                // (from now on the autosave keeps it)
-  loadSong(song, null, rack, restored ? { scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : {});
+  loadSong(song, null, rack, restored ? { system, scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : { system });
   if (note) { showStatus(note, 10000); startNote = note; setTimeout(() => { startNote = ''; }, 10000); }
   desk?.ready();                        // now it can take files opened from outside
   setMode(app.mode);

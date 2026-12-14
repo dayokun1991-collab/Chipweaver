@@ -1,6 +1,9 @@
 // Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
-import { Song, clamp, NINS, MAXPAT, NVOICES, SCCINS } from './mtk.js';
-import { sccDefaults, sccIsDefault } from './sccdefaults.js';
+import { clamp, MAXPAT } from './mtk.js';
+import { sccDefaults } from './sccdefaults.js';
+import { DEFAULT_SYSTEM, systemById, SYSTEMS } from './systems/index.js';
+
+export { SYSTEMS, systemById };
 
 export const $ = (id) => document.getElementById(id);
 export const hex = (v, n = 2) => v.toString(16).toUpperCase().padStart(n, '0');
@@ -37,7 +40,8 @@ export function keyOf(e) {
 
 export const app = {
   starting: true,              // until the song from last time is loaded
-  song: new Song(),
+  system: DEFAULT_SYSTEM,      // the system the song is for (systems/index.js)
+  song: DEFAULT_SYSTEM.newSong(),
   pat: 0,                      // the pattern being edited
   ord: 0,                      // the selected song position (playlist)
   row: 0, ch: 0, col: 0,       // tracker cursor
@@ -46,8 +50,8 @@ export const app = {
   rollVoice: 0,
   octave: 4, ins: 1, step: 1, rec: true, follow: true, hz: 60,
   playing: 0, playOrd: -1, playRow: -1, playPat: -1,
-  mute: new Array(NVOICES).fill(false),
-  mixer: { gain: new Array(NVOICES).fill(1), pan: new Array(NVOICES).fill(0) },
+  mute: new Array(DEFAULT_SYSTEM.maxVoices).fill(false),
+  mixer: { gain: new Array(DEFAULT_SYSTEM.maxVoices).fill(1), pan: new Array(DEFAULT_SYSTEM.maxVoices).fill(0) },
   scc: false,                  // the Konami SCC voices D-H are shown
   rack: [],                    // channel rack: [{ ins, voice, note }]
   undo: [], redo: [],
@@ -82,17 +86,46 @@ export function clampSelection() {
   app.ord = clamp(app.ord, 0, s.length - 1);
   app.pat = clamp(app.pat, 0, MAXPAT - 1);
   app.row = clamp(app.row, 0, s.patlen - 1);
-  if (!app.scc && app.ins > SCCINS) app.ins -= SCCINS;
-  app.ins = app.ins > SCCINS ? clamp(app.ins, SCCINS + 1, SCCINS + NINS - 1) : clamp(app.ins, 1, NINS - 1);
+  // an instrument of a chip that is not shown (the SCC off): the same number on the first chip
+  let chip = app.system.chips[insChip(app.ins)];
+  if (!chipShown(chip)) {
+    const first = Object.values(app.system.chips)[0];
+    app.ins = app.ins - chip.bank + first.bank;
+    chip = first;
+  }
+  app.ins = clamp(app.ins, chip.bank + 1, chip.bank + chip.count);
 }
 
-// ---- voices: 0-2 the PSG (A-C), 3-7 the Konami SCC (D-H) when it is on ----
-export const VOICE_NAMES = 'ABCDEFGH';
-export const voiceCount = () => (app.scc ? NVOICES : 3);
-export const isSccVoice = (v) => v >= 3;
-export const isSccIns = (i) => i > SCCINS;
+// ---- voices and instruments, as the song's system has them (on the MSX:
+// 0-2 the PSG (A-C), 3-7 the Konami SCC (D-H) when it is on) ----
+export const voiceName = (v) => app.system.voiceNames[v] ?? '?';
+export const voiceCount = () => app.system.voiceCount(app);
+export const chipOf = (v) => app.system.chipOf(v);
+export const insChip = (i) => app.system.insChip(i);
+export const chipVoices = (chip) => app.system.chips[chip].voices;
+export const chipLabel = (chip) => app.system.chips[chip].label;
+// a chip with a voice shown (an optional one may be off)
+export const chipShown = (chip) => chip.voices.some((v) => v < voiceCount());
+// the voice a chip's instruments are heard on first
+export const firstVoiceOf = (chip) => app.system.chips[chip].voices[0];
+// the class of a voice's or instrument's chip in the views (none for the first
+// chip; on the MSX ' scc')
+const firstChip = () => Object.keys(app.system.chips)[0];
+export const voiceCss = (v) => (chipOf(v) === firstChip() ? '' : ` ${chipOf(v)}`);
+export const insCss = (i) => (insChip(i) === firstChip() ? '' : ` ${insChip(i)}`);
+// the voices' names of a chip, as "A–C"
+export function chipRange(chip) {
+  const vs = chipVoices(chip);
+  return vs.length > 1 ? `${voiceName(vs[0])}–${voiceName(vs[vs.length - 1])}` : voiceName(vs[0]);
+}
+// the MSX's Konami SCC (its waveforms and the like)
+export const isSccVoice = (v) => chipOf(v) === 'scc';
+export const isSccIns = (i) => insChip(i) === 'scc';
 // the instrument bank a voice plays from: an instrument id there with the same number
-export const insForVoice = (i, v) => ((i & 15) || 1) + (isSccVoice(v) ? SCCINS : 0);
+export function insForVoice(i, v) {
+  const from = app.system.chips[insChip(i)], to = app.system.chips[chipOf(v)];
+  return clamp(i - from.bank, 1, to.count) + to.bank;
+}
 // select an instrument (an SCC one also selects its first step's waveform for the editor)
 // Every window then shows it (the instrument panel, its bank tab, the piano roll
 // title); the redraw waits until the caller has finished its own.
@@ -102,7 +135,7 @@ export function selectIns(i) {
   if (isSccIns(i)) app.wave = app.song.stepByte(i, 0, 3) & 31;
   if (!redrawSoon) { redrawSoon = true; queueMicrotask(() => { redrawSoon = false; renderAll(); }); }
 }
-export const insLabel = (i) => (isSccIns(i) ? `S${hex(i - SCCINS, 1)}` : hex(i, 1));
+export const insLabel = (i) => app.system.insLabel(i);
 
 // switch the SCC voices on or off (on: the song gets starting sounds if it has none)
 export function setScc(on) {
@@ -111,7 +144,7 @@ export function setScc(on) {
   pushUndo(app.song.data.slice());
   if (on && sccDefaults(app.song)) songChanged();
   app.scc = !!on;
-  if (!on && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
+  if (app.ch >= voiceCount() || app.rollVoice >= voiceCount()) { app.ch = 0; app.rollVoice = 0; }
   saveUI();
   renderAll();
 }
@@ -131,6 +164,7 @@ export const audio = {
       this.node = new AudioWorkletNode(this.ctx, 'msxtrack', { numberOfInputs: 0, outputChannelCount: [2] });
       this.node.connect(this.ctx.destination);
       this.node.port.onmessage = (e) => onAudioMessage(e.data);
+      this.send({ type: 'system', system: app.system.id });
       this.send({ type: 'song', data: app.song.data });
       this.send({ type: 'hz', hz: app.hz });
       this.send({ type: 'volume', volume: this.volume });
@@ -252,7 +286,7 @@ export function undoRedo(redo) {
   app.song.data.set(step.data);
   app.rack = step.rack;
   app.scc = step.scc;
-  if (!app.scc && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
+  if (app.ch >= voiceCount() || app.rollVoice >= voiceCount()) { app.ch = 0; app.rollVoice = 0; }
   saveUI();
   songChanged();
   renderAll();
@@ -262,8 +296,23 @@ export function undoRedo(redo) {
 // ---------------------------------------------------------------------------
 // songs
 // ---------------------------------------------------------------------------
+// a song of another system: its player, voices and mixer
+export function setSystem(system) {
+  if (system === app.system) return;
+  app.system = system;
+  app.mute = new Array(system.maxVoices).fill(false);
+  app.mixer = { gain: new Array(system.maxVoices).fill(1), pan: new Array(system.maxVoices).fill(0) };
+  app.ch = 0; app.rollVoice = 0; app.col = 0;
+  audio.send({ type: 'system', system: system.id });
+  audio.send({ type: 'mute', mute: app.mute });
+  audio.send({ type: 'mix', ...app.mixer });
+  emit('onSystem');
+}
+
+// opts.system: the song's system (else the one now)
 export function loadSong(song, label, rack = null, opts = {}) {
   stop();
+  if (opts.system) setSystem(opts.system);
   app.song = song;
   app.changes++;
   app.undo.length = 0;
@@ -276,11 +325,10 @@ export function loadSong(song, label, rack = null, opts = {}) {
   app.cleanMTK = 'clean' in opts ? opts.clean : (opts.path ? song.toMTK({ sounds: true }) : null);
   window.msxdesk?.setCurrent(app.filePath).catch(() => {});
   app.rack = rack || deriveRack(song);
-  // the SCC voices are shown for a song that has SCC notes or sounds; scc:
-  // keep them on (a restored song), with starting sounds if it has none
-  app.scc = song.usesScc() || ('scc' in opts ? !!opts.scc : song.hasSccSounds());
-  if (app.scc) sccDefaults(song);            // (does nothing when it has SCC sounds)
-  if (!app.scc && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
+  // the system's optional chips (the MSX's SCC: shown for a song that has SCC
+  // notes or sounds; opts.scc keeps it on, for a restored song)
+  app.system.prepare(song, app, opts);
+  if (app.ch >= voiceCount() || app.rollVoice >= voiceCount()) { app.ch = 0; app.rollVoice = 0; }
   audio.send({ type: 'song', data: song.data });
   saveNow();                                 // (the autosave and the desktop's song file agree at once)
   saveUI();
@@ -296,10 +344,10 @@ export function updateTitle() {
   document.title = `${app.saved ? '' : '• '}${name} – MSXTRACK Studio`;
 }
 
-export async function fetchSong(name) {
+export async function fetchSong(name, system = app.system) {
   const r = await fetch(new URL(`../songs/${name}`, import.meta.url));
   if (!r.ok) throw new Error(`Could not load ${name}`);
-  return Song.fromMTK(await r.arrayBuffer());
+  return system.songFromFile(new Uint8Array(await r.arrayBuffer()));
 }
 
 // before a song is replaced: unsaved changes? In a browser: throw them away?
@@ -376,7 +424,7 @@ export function deriveRack(song) {
   const combos = new Map();
   for (let p = 0; p < MAXPAT; p++) {
     if (song.patternEmpty(p)) continue;
-    for (let v = 0; v < NVOICES; v++) {
+    for (let v = 0; v < app.system.maxVoices; v++) {
       let ins = 0;
       for (let r = 0; r < song.patlen; r++) {
         const c = song.getCell(p, r, v);
@@ -390,12 +438,7 @@ export function deriveRack(song) {
       }
     }
   }
-  if (!combos.size) {
-    return [
-      { ins: 6, voice: 2, note: 25 }, { ins: 7, voice: 2, note: 37 }, { ins: 8, voice: 2, note: 61 },
-      { ins: 3, voice: 1, note: 25 }, { ins: 2, voice: 0, note: 49 },
-    ];
-  }
+  if (!combos.size) return app.system.defaultRack.map((c) => ({ ...c }));   // (an empty song)
   return [...combos.values()]
     .sort((a, b) => b.voice - a.voice || a.ins - b.ins)
     .map((e) => ({ ins: e.ins, voice: e.voice, note: [...e.notes].sort((x, y) => y[1] - x[1])[0][0] }));
@@ -416,10 +459,10 @@ export function saveNow() {
   // (not while the page starts: the song from last time is not loaded yet)
   if (app.noAutosave || app.starting) return;
   try {
-    const b = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });   // SCC off: starting sounds go, your own stay
+    const b = app.system.songToFile(app.song, app);   // (MSX, SCC off: its starting sounds go, your own stay)
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-    localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved, path: app.filePath || null }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ system: app.system.id, mtk: btoa(s), saved: app.saved, path: app.filePath || null }));
     window.msxdesk?.flush?.();                 // the desktop app writes it to disk now (a crash or power cut keeps it)
   } catch { /* storage unavailable: nothing to do */ }
 }
@@ -433,7 +476,7 @@ export function discardAutosave() {
     if (app.cleanMTK) {
       let s = '';
       for (let i = 0; i < app.cleanMTK.length; i += 8192) s += String.fromCharCode(...app.cleanMTK.subarray(i, i + 8192));
-      localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: true, path: app.filePath || null }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ system: app.system.id, mtk: btoa(s), saved: true, path: app.filePath || null }));
     } else localStorage.removeItem(STORE_KEY);
   } catch { /* storage unavailable */ }
 }
@@ -442,10 +485,13 @@ export function restoreSong() {
   try {
     const j = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
     if (!j) return null;
+    // (an autosave of an older version: an MSX song)
+    const system = j.system === undefined ? DEFAULT_SYSTEM : systemById(j.system);
+    if (!system) return null;
     const bin = atob(j.mtk);
     const b = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-    return { song: Song.fromMTK(b), saved: !!j.saved, path: typeof j.path === 'string' ? j.path : null };
+    return { system, song: system.songFromFile(b), saved: !!j.saved, path: typeof j.path === 'string' ? j.path : null };
   } catch { return null; }
 }
 

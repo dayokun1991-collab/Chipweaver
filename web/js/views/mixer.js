@@ -1,24 +1,23 @@
 // Mixer: volume, panning, mute and solo for the MSX voices (3 PSG, and the
 // 5 SCC voices when they are on), plus master.
-import { NVOICES } from '../mtk.js';
-import { app, $, audio, registerView, setMixer, setMute, voiceCount, isSccVoice, VOICE_NAMES } from '../core.js';
+import { app, $, audio, registerView, setMixer, setMute, voiceCount, voiceName, voiceCss, chipOf, chipLabel } from '../core.js';
 
 const strips = $('mx-strips');
-const NAMES = [...VOICE_NAMES].map((n) => `Voice ${n}`);
 let built = 0;
 
 function build() {
   let h = '';
   built = voiceCount();
   for (let v = 0; v < built; v++) {
-    h += `<div class="mx-strip${isSccVoice(v) ? ' scc' : ''}" data-v="${v}">
-      <div class="mx-name">${NAMES[v]}${isSccVoice(v) ? ' <small>SCC</small>' : ''}</div>
+    const name = `Voice ${voiceName(v)}`;
+    h += `<div class="mx-strip${voiceCss(v)}" data-v="${v}">
+      <div class="mx-name">${name}${voiceCss(v) ? ` <small>${chipLabel(chipOf(v))}</small>` : ''}</div>
       <div class="mx-mid">
         <div class="mx-meter" aria-hidden="true"><i></i></div>
-        <input class="mx-fader" type="range" min="0" max="150" aria-label="${NAMES[v]} volume" title="Volume">
+        <input class="mx-fader" type="range" min="0" max="150" aria-label="${name} volume" title="Volume">
       </div>
       <output class="mx-db"></output>
-      <input class="mx-pan" type="range" min="-100" max="100" aria-label="${NAMES[v]} panning" title="Pan (double-click: centre)">
+      <input class="mx-pan" type="range" min="-100" max="100" aria-label="${name} panning" title="Pan (double-click: centre)">
       <div class="mx-btns"><button class="mx-mute" aria-pressed="false" title="Mute">M</button><button class="mx-solo" aria-pressed="false" title="Solo">S</button></div>
     </div>`;
   }
@@ -61,7 +60,7 @@ function soloVoice() {
   const n = voiceCount(), on = app.mute.slice(0, n).map((m) => !m);
   return on.filter(Boolean).length === 1 && n > 1 ? on.indexOf(true) : -1;
 }
-const none = () => new Array(NVOICES).fill(false);
+const none = () => new Array(app.system.maxVoices).fill(false);
 
 function onLevels(m) {
   const meters = strips.querySelectorAll('.mx-meter i');
@@ -115,7 +114,7 @@ strips.addEventListener('click', (e) => {
 });
 
 $('mx-reset').onclick = () => {
-  app.mixer = { gain: new Array(NVOICES).fill(1), pan: new Array(NVOICES).fill(0) };
+  app.mixer = { gain: new Array(app.system.maxVoices).fill(1), pan: new Array(app.system.maxVoices).fill(0) };
   setMixer();
   setMute(none());
   render();

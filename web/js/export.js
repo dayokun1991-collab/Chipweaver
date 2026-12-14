@@ -1,5 +1,5 @@
 // Offline rendering of a song to MP3 or WAV.
-import { Synth } from './synth.js';
+import { createPlayer } from './systems/audio.js';
 
 export const EXPORT_RATE = 44100;
 export const MAX_SECONDS = 15 * 60;      // longer songs are cut here, with a fade (memory)
@@ -8,12 +8,13 @@ export const MAX_SECONDS = 15 * 60;      // longer songs are cut here, with a fa
 // With fade, a few seconds of the loop are added while fading out.
 // mix = { gain, pan } from the mixer; panning gives a stereo result.
 // Returns { left, right } (right is null for mono).
-export async function renderSong(songData, { hz = 60, loops = 1, fade = true, mix = null, onProgress } = {}) {
+// system: the song's system (its player plays it)
+export async function renderSong(songData, { system = 'msx', hz = 60, loops = 1, fade = true, mix = null, onProgress } = {}) {
   const sr = EXPORT_RATE;
-  const synth = new Synth(sr, songData.slice(), hz);
+  const synth = createPlayer(system, sr, songData.slice(), hz);
   const stereo = !!mix && mix.pan.some((p) => Math.abs(p) > 0.001);
   if (mix) synth.setMix(mix.gain, mix.pan);
-  synth.engine.playStart(1, 0, 0);
+  synth.playSong(0, 0);
   const chunk = 4096, fadeLen = sr * 4;
   const parts = [], partsR = [];
   let total = 0, wraps = 0, fadeAt = -1;   // fadeAt: sample where the end begins

@@ -389,6 +389,23 @@ the sound effect tester; `presets_test.mjs` plays every library sound.
 It (`ui_full.cjs`) ends with a seeded run of 400 random actions that checks the song stays
 valid and that undo gets back to the start
 (`node test/web/ui_full.cjs <url> <seed>` to try another seed).
+`systems_test.mjs` checks every system (below) against what the windows need.
+
+### Systems
+
+The Studio is built to make music for more than one machine. The **System**
+list in the toolbar picks the one the song is for; for now the MSX is the
+only one (more are planned: the PC Engine, the NES, the Game Boy, the Sega
+Genesis and the PC's Sound Blaster). Choosing another system starts a new
+song for it; the song and its system are remembered together.
+
+Each system lives in `web/js/systems/` and describes its sound chips and
+voices, its song files, its export formats and its player (the sound engine
+the audio worklet and the exporter drive). The tracker, channel rack, piano
+roll, mixer and playlist ask the system instead of assuming the MSX; the MSX's
+own tools (the sound effect tester, the sound library, sample drums, SCC
+waveforms, the cartridge `.ROM` export) stay with the MSX. The contract is
+documented in `web/js/systems/index.js` and `web/js/systems/audio.js`.
 
 ### Desktop version (`desktop/`)
 

@@ -2,7 +2,7 @@
 import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
-  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
+  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
   play, stop, isSccIns, insLabel, selectIns, keyOf, punctOf } from '../core.js';
 
 const grid = $('grid');
@@ -27,14 +27,14 @@ function cellHTML(c, f2) {
   return `${n} ${i}${v} <span>${x}</span>${f2 ? ` <span class="fx2">${fxHTML(f2.fx, f2.param, 6, 'x2')}</span>` : ''}`;
 }
 
-// the last column of a voice: the SCC voices have one effect column
-const lastCol = (ch) => (isSccVoice(ch) ? 5 : 8);
+// the last column of a voice (on the MSX the SCC voices have one effect column)
+const lastCol = (ch) => app.system.lastColumn(ch);
 
 function rowHTML(r) {
   let h = `<span class="rn">${hex(r)}</span>`;
   for (let ch = 0; ch < voiceCount(); ch++) {
-    const scc = isSccVoice(ch);
-    h += `<span class="cell${scc ? ' scc' : ''}" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch), scc ? null : app.song.getFx2(app.pat, r, ch))}</span>`;
+    const fx2 = lastCol(ch) > 5;
+    h += `<span class="cell${voiceCss(ch)}" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch), fx2 ? app.song.getFx2(app.pat, r, ch) : null)}</span>`;
   }
   return h;
 }
@@ -42,10 +42,12 @@ function rowHTML(r) {
 function renderHead() {
   let h = '<span class="rn"></span>';
   for (let ch = 0; ch < voiceCount(); ch++) {
-    h += `<div class="ch${isSccVoice(ch) ? ' scc' : ''}" data-ch="${ch}"><span>${VOICE_NAMES[ch]}</span>${ch === 3 ? '<small>SCC</small>' : ''}<meter min="0" max="16" value="0"></meter></div>`;
+    // (the first voice of a chip after the first: the chip's name)
+    const tag = voiceCss(ch) && chipVoices(chipOf(ch))[0] === ch ? `<small>${chipLabel(chipOf(ch))}</small>` : '';
+    h += `<div class="ch${voiceCss(ch)}" data-ch="${ch}"><span>${voiceName(ch)}</span>${tag}<meter min="0" max="16" value="0"></meter></div>`;
   }
   $('chan-head').innerHTML = h;
-  $('view-tracker').classList.toggle('scc-on', voiceCount() > 3);
+  $('view-tracker').classList.toggle('scc-on', voiceCount() > 3);   // (wider: the MSX with the SCC)
 }
 
 function render() {
@@ -72,10 +74,10 @@ let lastCh = -1;
 function matchBank() {
   if (app.ch === lastCh) return;       // only when the cursor goes to another voice
   lastCh = app.ch;
-  if (!app.ins || isSccVoice(app.ch) === isSccIns(app.ins)) return;
+  if (!app.ins || chipOf(app.ch) === insChip(app.ins)) return;
   selectIns(insForVoice(app.ins, app.ch));
   const name = app.song.insName(app.ins);
-  showStatus(`Voice ${VOICE_NAMES[app.ch]} plays ${isSccIns(app.ins) ? 'SCC' : 'PSG'} instrument ${insLabel(app.ins)}${name ? ` (${name})` : ''}`);
+  showStatus(`Voice ${voiceName(app.ch)} plays ${chipLabel(insChip(app.ins))} instrument ${insLabel(app.ins)}${name ? ` (${name})` : ''}`);
 }
 
 function updateCursor(scroll = true) {

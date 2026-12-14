@@ -3,7 +3,7 @@
 // editor writes note-offs to give notes their length.
 import { noteName, NOTE_OFF, clamp } from '../mtk.js';
 import {
-  app, $, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, isSccVoice, insForVoice, VOICE_NAMES, isSccIns, selectIns, keyOf } from '../core.js';
+  app, $, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, selectIns, keyOf } from '../core.js';
 
 const CW = 22, RH = 12, KW = 52, NOTES = 96;
 const scroller = $('pr-scroll'), gridCv = $('pr-grid'), keysCv = $('pr-keys');
@@ -75,7 +75,7 @@ function place(p, v, row, len, cell) {
     const r = plen - 1, g = s.groove, fpr = g.length ? Math.min(...g) : s.speed;
     const c = s.getCell(p, r, v), f2 = s.getFx2(p, r, v), cut = Math.max(0, fpr - 1);
     if (c.fx == null || c.fx === 12) s.setCell(p, r, v, { ...c, fx: 12, param: cut });
-    else if (v < 3 && (f2.fx == null || f2.fx === 12)) s.setCell(p, r, v, { ...c, fx2: 12, param2: cut });
+    else if (app.system.lastColumn(v) > 5 && (f2.fx == null || f2.fx === 12)) s.setCell(p, r, v, { ...c, fx2: 12, param2: cut });
   }
 }
 
@@ -105,7 +105,7 @@ function render() {
   if (app.rollVoice >= voiceCount()) app.rollVoice = 0;
   const vb = document.querySelector('.pr-bar .voices'), n = voiceCount();
   if (vb.children.length !== n) {
-    vb.innerHTML = Array.from({ length: n }, (_, v) => `<button role="radio" data-voice="${v}" class="${isSccVoice(v) ? 'scc' : ''}" title="${isSccVoice(v) ? 'SCC voice' : 'PSG voice'} ${VOICE_NAMES[v]}">${n > 3 ? '' : 'Voice '}${VOICE_NAMES[v]}</button>`).join('');
+    vb.innerHTML = Array.from({ length: n }, (_, v) => `<button role="radio" data-voice="${v}" class="${voiceCss(v).trim()}" title="${chipLabel(chipOf(v))} voice ${voiceName(v)}">${n > 3 ? '' : 'Voice '}${voiceName(v)}</button>`).join('');
   }
   document.querySelectorAll('.pr-bar [data-voice]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.voice === app.rollVoice));
   const pi = $('pr-ins');
@@ -547,11 +547,11 @@ document.querySelector('.pr-bar .voices').addEventListener('click', (e) => {
   if (!b) return;
   app.rollVoice = +b.dataset.voice;
   // the voice's own instrument bank (PSG for A-C, SCC for D-H)
-  if (app.ins && isSccVoice(app.rollVoice) !== isSccIns(app.ins)) selectIns(insForVoice(app.ins, app.rollVoice));
+  if (app.ins && chipOf(app.rollVoice) !== insChip(app.ins)) selectIns(insForVoice(app.ins, app.rollVoice));
   sel.clear();
   saveUI();
   renderAll();                         // also the title: "Pattern xx · voice F"
-  showStatus(`Piano roll: voice ${VOICE_NAMES[app.rollVoice]}${isSccVoice(app.rollVoice) ? ' (SCC)' : ''}`);
+  showStatus(`Piano roll: voice ${voiceName(app.rollVoice)}${voiceCss(app.rollVoice) ? ` (${chipLabel(chipOf(app.rollVoice))})` : ''}`);
 });
 
 export function resetRollScroll() { didScroll = false; sel.clear(); }
