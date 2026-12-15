@@ -5,7 +5,7 @@
 import { makeSystem } from './common/system.js';
 import { songClass, engineClass, putInstruments, SCCINS } from './common/voices.js';
 import { VPlayer, makeDriverVgm } from './common/driver.js';
-import { Opn2Writer, putFmStarters } from './common/fm.js';
+import { Opn2Writer, putFmStarters, panBits } from './common/fm.js';
 import { fmChip, fmExport, fmHelp } from './common/fmsystem.js';
 import { psgStarters } from './common/starters.js';
 import { OPN2, OPN2_CLOCK } from './chips/fm.js';
@@ -20,23 +20,32 @@ export const MdSong = songClass({ magic: 'MDTRK!', kind: 'Mega Drive song', voic
 export const MdEngine = engineClass({ voices: VOICES, banks: BANKS, sampleVoices: [DAC] });
 
 export class MdDriver {
-  constructor() { this.opn = new Opn2Writer(); this.sn = new SnWriter(0x50); this.hz = 60; this.pan = []; this.reset(); }
-  reset() { this.opn.reset(); this.sn.reset(); this.smp = 0; this.pos = 0; this.len = 0; this.smpTrig = -1; this.dacOn = false; }
+  constructor() {
+    this.opn = new Opn2Writer(); this.sn = new SnWriter(0x50); this.hz = 60; this.pan = [];
+    this.smp = 0; this.pos = 0; this.len = 0; this.smpTrig = -1; this.smpNote = false;
+    this.reset();
+  }
+  // (a sample that plays goes on: only what the chips hold is forgotten)
+  reset() { this.opn.reset(); this.sn.reset(); }
   init() { return [...this.opn.init(), [0x50, 0x9f], [0x50, 0xbf], [0x50, 0xdf], [0x50, 0xff]]; }
   frame(vs, e) {
-    const w = [], d = e.data, v = vs[DAC];
-    // a sample on F: through the DAC, at its own rate, until it ends
+    const w = [], d = e.data, v = vs[DAC], opn = this.opn;
+    opn.clock = this.hz === 50 ? FM_PAL : OPN2_CLOCK;
+    // a note on F: with a sample drum, the sample through the DAC (at its own
+    // rate, until it ends: the note plays nothing else); without one, FM
     if (v.smpTrig !== this.smpTrig) {
       this.smpTrig = v.smpTrig;
-      if (v.smp) { this.smp = v.smp; this.pos = 0; this.len = d[SMPBASE + v.smp * 2] | (d[SMPBASE + v.smp * 2 + 1] << 8); }
+      this.smpNote = !!v.smp;
+      this.smp = v.smp; this.pos = 0;
+      this.len = v.smp ? d[SMPBASE + v.smp * 2] | (d[SMPBASE + v.smp * 2 + 1] << 8) : 0;
     }
-    const playing = this.smp && this.pos < this.len && v.active && !v.mute;
-    if (playing !== this.dacOn) {
-      this.dacOn = playing;
-      if (playing && this.opn.on[DAC]) { w.push([0x52, 0x28, 6]); this.opn.on[DAC] = 0; }
-      w.push([0x53, 0xb6, 0xc0], [0x52, 0x2b, playing ? 0x80 : 0]);
-      this.opn.r.delete(0x53 * 512 + 0xb6);
+    if (!v.active) this.smpNote = false;
+    const playing = !!this.smp && this.pos < this.len && v.active && !v.mute;
+    if (playing) {
+      const pb = panBits(this.pan[DAC]);
+      opn.put(w, 0x53, 0xb6, (pb & 1 ? 0x80 : 0) | (pb & 2 ? 0x40 : 0));
     }
+    opn.put(w, 0x52, 0x2b, playing ? 0x80 : 0);
     if (playing) {
       const fps = RATES[this.hz] || RATES[60], n = Math.min(this.len - this.pos, Math.round(SMP_RATE / fps)), g = Math.min(15, v.vol) / 15;
       const base = SMPDATA + this.smp * (SMPMAX / 2);
@@ -44,9 +53,8 @@ export class MdDriver {
         const l = (d[base + (this.pos >> 1)] >> (this.pos & 1 ? 0 : 4)) & 15;
         w.push([0x52, 0x2a, Math.max(0, Math.min(255, 128 + Math.round(levelToAudio(l) * 127 * g))), i / SMP_RATE]);
       }
-      if (this.pos >= this.len) this.smp = 0;
     }
-    this.opn.frame(w, vs.slice(0, 6), d, this.pan, this.dacOn ? DAC : -1);
+    opn.frame(w, vs.slice(0, 6), d, this.pan, this.smpNote ? DAC : -1);
     w.push(...this.sn.frame([], vs.slice(6, 9), vs[9], this.hz === 50 ? PAL / NTSC : 1, []));
     return w;
   }
@@ -58,11 +66,15 @@ export class MdPlayer extends VPlayer {
   static Driver = MdDriver;
   static RATES = RATES;
   createChips(sr) {
-    this.opn = new OPN2(sr);
+    this.opn = new OPN2(sr, this.hz === 50 ? FM_PAL : OPN2_CLOCK);
     this.sn = new SN76489(sr, this.hz === 50 ? PAL : NTSC);
     return [[[0x52, 0x53], this.opn], [[0x50], this.sn]];
   }
-  setHz(hz) { super.setHz(hz); if (this.sn) this.sn.ticks = (this.hz === 50 ? PAL : NTSC) / 16 / this.sampleRate; }
+  setHz(hz) {
+    super.setHz(hz);
+    if (this.sn) this.sn.ticks = (this.hz === 50 ? PAL : NTSC) / 16 / this.sampleRate;
+    if (this.opn) { this.opn.base = (this.hz === 50 ? FM_PAL : OPN2_CLOCK) / 144; this.fresh = true; }
+  }
   route(v) { return v < 6 ? [this.opn, v] : [this.sn, v - 6]; }
 }
 
@@ -104,7 +116,7 @@ export const GENESIS = makeSystem({
   makeVgm: (data, o) => makeDriverVgm(data, {
     Engine: MdEngine, Driver: MdDriver, fps: RATES[o.hz] || RATES[60], hz: o.hz === 50 ? 50 : 60, mixer: o.mixer, system: 'Sega Mega Drive / Genesis', title: o.title, date: o.date,
     header(v) {
-      v.setUint32(0x0c, o.hz === 50 ? PAL : NTSC, true); v.setUint16(0x28, 0x0009, true); v.setUint8(0x2a, 16, true);
+      v.setUint32(0x0c, o.hz === 50 ? PAL : NTSC, true); v.setUint16(0x28, 0x0009, true); v.setUint8(0x2a, 16);
       v.setUint32(0x2c, o.hz === 50 ? FM_PAL : OPN2_CLOCK, true);
     },
   }),

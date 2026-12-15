@@ -73,8 +73,8 @@ function render() {
   } else {
     $('ins-classic').hidden = app.insUi !== 'classic';
     $('ins-knobs').hidden = app.insUi !== 'knobs';
-    renderSample();
   }
+  if (chipHas(i, 'samples')) renderSample();   // (also on chips without knobs: the NES's DPCM, the Mega Drive's DAC)
   if (app.insUi === 'knobs' && knobs) { renderKnobs(); markStep(app.shownStep); return; }
   setVal('ins-len', s.insByte(i, I_LEN));
   setVal('ins-speed', s.insByte(i, I_SPEED));
@@ -110,8 +110,10 @@ function renderWave() {
   sel.value = app.wave;
   const pre = $('wave-preset');
   if (pre.options.length < 2) WAVES.forEach(([name, w], k) => { if (w.some((x) => x)) pre.add(new Option(name, k)); });
-  pre.value = '';
+  if (document.activeElement !== pre) pre.value = '';   // (while it has focus the arrow keys go on from the one chosen)
   $('wave-note').textContent = app.system.chips[insChip(app.ins)].waveNote || '';
+  const lv = app.system.chips[insChip(app.ins)].waveLevels;
+  $('wave-canvas').title = `Draw the waveform: 32 steps, -128 to 127${lv ? ` (the chip plays ${lv} levels: ↑ ↓ move by one)` : ''}. Keys: ← → choose a step, ↑ ↓ change it (Shift: by more), Home/End: top/bottom`;
   drawWave();
 }
 
@@ -145,7 +147,9 @@ let waveCur = 0, waveRun = false;
 $('wave-canvas').addEventListener('focus', () => { waveRun = false; drawWave(); });
 $('wave-canvas').addEventListener('blur', () => { waveRun = false; drawWave(); });
 $('wave-canvas').addEventListener('keydown', (e) => {
-  const w = app.song.getWave(app.wave), big = e.shiftKey ? 16 : 1;
+  // one key press: one level the chip can play (the SCC: 256; the Game Boy: 16)
+  const step = 256 / (app.system.chips[insChip(app.ins)]?.waveLevels || 256);
+  const w = app.song.getWave(app.wave), big = e.shiftKey ? Math.max(16, step * 4) : step;
   let v = w[waveCur];
   switch (e.key) {
     case 'ArrowLeft': case 'ArrowRight':      // another step: nothing changes
@@ -257,12 +261,12 @@ function renderSample() {
   $('smp-edit').hidden = !k;
   const kit = $('smp-kit');
   if (kit.options.length < 2) KIT.forEach((d, j) => kit.add(new Option(d.name, j)));
-  kit.value = '';
+  if (document.activeElement !== kit) kit.value = '';
   let used = 0;
   for (let j = 1; j < NSMP; j++) used += (s.sampleLength(j) + 1) >> 1;
   $('smp-info').textContent = !k ? (used ? `samples use ${used} bytes of the song` : '')
     : !s.sampleLength(k) ? 'Empty: pick a drum or a sound file below'
-      : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time: a new one cuts the one playing (in the same row, C wins over B and B over A). The MSX spends ¾ of its time on a playing sample.`;
+      : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time: a new one cuts the one playing (in the same row, C wins over B and B over A).${app.system.id === 'msx' ? ' The MSX spends ¾ of its time on a playing sample.' : ''}`;
   drawSample(k);
 }
 

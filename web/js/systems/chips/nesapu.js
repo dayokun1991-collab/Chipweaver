@@ -11,13 +11,17 @@ const TRI = Array.from({ length: 32 }, (_, k) => (k < 16 ? 15 - k : k - 16));
 export const NOISE_PER = [4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068];
 export const DMC_RATE = [428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54];
 export const NES_CLOCK = 1789773, NES_PAL_CLOCK = 1662607;
+// (a PAL 2A03 has its own noise and DPCM periods)
+export const NOISE_PER_PAL = [4, 8, 14, 30, 60, 88, 118, 148, 188, 236, 354, 472, 708, 944, 1890, 3778];
+export const DMC_RATE_PAL = [398, 354, 316, 298, 276, 236, 210, 198, 176, 148, 132, 118, 98, 78, 66, 50];
+export const dmcRates = (clock) => (clock === NES_PAL_CLOCK ? DMC_RATE_PAL : DMC_RATE);
 const LEN = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30];
 // linear mixer weights: pulse, pulse, triangle, noise, DPCM
 const W = [0.00752, 0.00752, 0.00851, 0.00494, 0.00335];
 
 export class NesApu {
   constructor(sampleRate, clock = NES_CLOCK) {
-    this.cps = clock / sampleRate;            // CPU cycles per output sample
+    this.setClock(clock, sampleRate);
     this.reg = new Uint8Array(0x20);
     this.ram = new Uint8Array(0x10000);
     this.len = new Int32Array(4);              // length counters (only 0 or not: the driver halts them)
@@ -30,6 +34,7 @@ export class NesApu {
     this.mix = new ChanMix(5);
     this.gain = 1.6;
   }
+  setClock(clock, sampleRate) { this.cps = clock / sampleRate; this.pal = clock === NES_PAL_CLOCK; }   // (cycles per output sample)
   write(_cmd, a, d) {
     a &= 0x1f; d &= 255;
     this.reg[a] = d;
@@ -57,8 +62,8 @@ export class NesApu {
     const r = this.reg;
     if (c < 2) return 2 * (((r[c * 4 + 3] & 7) << 8 | r[c * 4 + 2]) + 1);
     if (c === 2) return ((r[11] & 7) << 8 | r[10]) + 1;
-    if (c === 3) return NOISE_PER[r[14] & 15];
-    return DMC_RATE[r[0x10] & 15];
+    if (c === 3) return (this.pal ? NOISE_PER_PAL : NOISE_PER)[r[14] & 15];
+    return (this.pal ? DMC_RATE_PAL : DMC_RATE)[r[0x10] & 15];
   }
   level(c) {
     const r = this.reg;

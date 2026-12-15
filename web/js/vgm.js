@@ -158,8 +158,8 @@ export function makeVgm(songData, { hz = 60, title = '', date = '', clock = MSX_
   v.setUint32(0x24, hz === 50 ? 50 : 60, true);
   v.setUint32(0x34, head - 0x34, true);                  // data starts at 100h
   v.setUint32(0x74, clock, true);                        // AY-3-8910 clock
-  out[0x78] = ayType;                                    // AY8910 (0x10: YM2149)
-  out[0x79] = 0x00;
+  out[0x78] = ayType;                                    // 0x00 AY8910, 0x01 AY8912, 0x10 YM2149
+  out[0x79] = 0x01;                                      // flags: legacy output (the spec's default)
   if (useScc) v.setUint32(0x9c, SCC_CLOCK, true);         // K051649 (SCC)
   out.set(cmd, head);
   out.set(tag, head + cmd.length);

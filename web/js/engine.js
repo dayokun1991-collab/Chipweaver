@@ -295,7 +295,7 @@ export class Engine {
     // the second effect column, after the cells
     let f = this.fx2ptr + this.dispRow * FX2ROW;
     for (const c of this.ch) {
-      if (this.data[f] & 0x40) {            // its running effects use the second slot
+      if (!this.noFx2 && (this.data[f] & 0x40)) {   // its running effects use the second slot
         swapFx(c);
         this.applyFx(c, this.data[f] & 15, this.data[f + 1]);
         swapFx(c);

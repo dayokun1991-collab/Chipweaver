@@ -16,9 +16,10 @@ import { NINS } from '../mtk.js';
 const VOICES = 12, BANKS = [0, 0, 0, ...Array(9).fill(SCCINS)];
 const RATES = { 60: 59.923, 50: 50.159 };
 export const MmSong = songClass({ magic: 'FMKTRK', kind: 'MSX-MUSIC song', voices: VOICES, banks: BANKS, fx2: true, keep: { env: true } });
-const Base = engineClass({ voices: VOICES, banks: BANKS });
+const Base = engineClass({ voices: VOICES, banks: BANKS, fx2: true });
 export class MmEngine extends Base {
-  frame() { this.envTrig = super.frame(); return this.envTrig; }
+  // (the frame's envelope restart, for the driver: R13 is written only then)
+  frame() { this.envOut = super.frame(); return this.envOut; }
 }
 
 export class MmDriver {
@@ -28,7 +29,7 @@ export class MmDriver {
   frame(vs, e) {
     const w = [];
     for (let r = 0; r < 13; r++) if (e.reg[r] !== this.ay[r]) { w.push([0xa0, r, e.reg[r]]); this.ay[r] = e.reg[r]; }
-    if (e.envTrig) w.push([0xa0, 13, e.reg[13]]);
+    if (e.envOut) w.push([0xa0, 13, e.reg[13]]);
     this.opll.frame(w, vs.slice(3), e.data);
     return w;
   }
@@ -86,5 +87,5 @@ export const MSXMUSIC = makeSystem({
     Engine: MmEngine, Driver: MmDriver, fps: RATES[o.hz] || RATES[60], hz: o.hz === 50 ? 50 : 60, mixer: o.mixer, system: 'MSX-MUSIC', title: o.title, date: o.date,
     header(v) { v.setUint32(0x10, OPLL_CLOCK, true); v.setUint32(0x74, Math.round(PSG_CLOCK), true); },
   }),
-  mixerNote: 'Volume and panning apply in the browser and to exports. A real MSX is mono; the song file is not changed.',
+  mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files. A real MSX is mono; the song file is not changed.',
 });

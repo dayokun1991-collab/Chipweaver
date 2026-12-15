@@ -3,7 +3,7 @@ import { noteName, NOTE_OFF, ROWS, clamp } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
-  play, stop, insLabel, selectIns, keyOf, punctOf } from '../core.js';
+  play, stop, insLabel, selectIns, keyOf, punctOf, feature, setScc } from '../core.js';
 
 const grid = $('grid');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
@@ -98,11 +98,14 @@ function updateCursor(scroll = true) {
       const top = row.getBoundingClientRect().top - grid.getBoundingClientRect().top + grid.scrollTop;
       grid.scrollTop = Math.max(0, top - grid.clientHeight / 2 + row.offsetHeight / 2);
       // with 8 voices the grid is wider than the window: keep the cursor in view
-      const sc = $('trk-scroll'), cell = f || row;
-      const sr = sc.getBoundingClientRect(), cr = cell.getBoundingClientRect();
-      const left = row.querySelector('.rn').getBoundingClientRect().width + 12;
-      if (cr.left < sr.left + left) sc.scrollLeft -= sr.left + left - cr.left + 8;
-      else if (cr.right > sr.right) sc.scrollLeft += cr.right - sr.right + 8;
+      // (the whole voice when it fits, so its other columns show too; then the field)
+      const sc = $('trk-scroll'), left = row.querySelector('.rn').getBoundingClientRect().width + 12;
+      for (const cell of [row.querySelector(`.cell[data-ch="${app.ch}"]`), f || row]) {
+        if (!cell) continue;
+        const sr = sc.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+        if (cr.left < sr.left + left) sc.scrollLeft -= sr.left + left - cr.left + 8;
+        else if (cr.right > sr.right) sc.scrollLeft += Math.min(cr.right - sr.right + 8, cr.left - sr.left - left);
+      }
     }
   }
   updateHint();
@@ -254,7 +257,7 @@ function shiftTrack(dir) {
 function copy(whole, cut) {
   const p = app.pat;
   if (whole) app.clipPattern = app.song.patAreas.map(([b, z]) => app.song.data.slice(b + p * z, b + (p + 1) * z));
-  else app.clipTrack = Array.from({ length: ROWS }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) }));
+  else { app.clipTrack = Array.from({ length: ROWS }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) })); app.clipTrack.chip = chipOf(app.ch); }
   if (cut) {
     edit(() => {
       if (whole) app.song.clearPattern(p);
@@ -271,7 +274,10 @@ function paste(whole) {
     if (whole) app.song.patAreas.forEach(([b, z], k) => { if (app.clipPattern[k]?.length === z) app.song.data.set(app.clipPattern[k], b + p * z); });
     else app.clipTrack.forEach((c, r) => { app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
   });
-  showStatus('Pasted');
+  // a pattern with notes on the MSX's SCC voices: they are shown and played
+  if (whole && feature('scc') && !app.scc && app.song.usesScc?.()) { setScc(true); showStatus('Pasted; the pattern has SCC notes, so voices D–H are on'); return; }
+  // a track on another chip's voice: the same numbers, that chip's instruments
+  showStatus(!whole && app.clipTrack.chip && app.clipTrack.chip !== chipOf(app.ch) ? `Pasted; its instruments are now ${chipLabel(chipOf(app.ch))} ones` : 'Pasted');
 }
 
 function transpose(semis) {

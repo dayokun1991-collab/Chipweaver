@@ -15,6 +15,7 @@
 // chip's register writes.
 import { SCCWBASE, WAVESZ } from '../../mtk.js';
 import { PSG_HZ } from './voices.js';
+import { notetab } from '../../tables.js';
 
 export const FM_SOUNDS = 32;
 export const OPS = 4, OPSZ = 7;
@@ -109,8 +110,14 @@ function fnumOf(hz, rate, shift, max) {
   }
   return [max, 7];
 }
-const hzOf = (per) => (per > 0 ? PSG_HZ / per : 0);
-const panBits = (p = 0) => (p < -0.34 ? 1 : p > 0.34 ? 2 : 3);    // bit 0 left, 1 right
+// the frequency of a PSG period: a note's own period is the note in tune
+// (the FM chips can play it closer than the PSG's whole periods)
+const NOTE_OF = new Map();
+for (let m = notetab.length - 1; m >= 1; m--) if (notetab[m]) NOTE_OF.set(notetab[m], m);
+const hzOf = (per) => (per > 0 ? (NOTE_OF.has(per) ? 440 * 2 ** ((NOTE_OF.get(per) - 46) / 12) : PSG_HZ / per) : 0);
+// the chip's own panning (bit 0 left, 1 right): only a voice the mixer puts
+// (nearly) hard to one side plays on that side alone
+export const panBits = (p = 0) => (p <= -0.75 ? 1 : p >= 0.75 ? 2 : 3);
 const TRIG_GAP = 0.0005;                                            // a new note: key off, then on this much later (s)
 
 // a voice is heard (a note, the tone on, not muted, not silent)
@@ -119,43 +126,62 @@ const sounding = (v) => v.active && v.tone && !v.mute && v.vol > 0;
 const volTl = (tl, vol, max) => Math.min(max, tl + (15 - Math.min(15, vol)) * 4);
 
 // A base for a chip's driver: remembers what it wrote (and writes only
-// changes), the sound and the note of each voice
+// changes) and the notes of each voice. reset(): what the chip holds is not
+// known (a VGM file's loop point, where the song's end comes back): every
+// register is written again, every voice keyed off, and the voices playing
+// keyed on again.
 class FmWriter {
-  constructor(n) { this.n = n; this.reset(); }
-  reset() { this.r = new Map(); this.trig = new Int32Array(this.n).fill(-1); this.on = new Uint8Array(this.n); this.snd = new Array(this.n).fill(''); }
+  constructor(n) { this.n = n; this.trig = new Int32Array(n).fill(-1); this.vol = new Int16Array(n).fill(15); this.reset(); }
+  reset() { this.r = new Map(); this.trig.fill(-1); this.on = new Uint8Array(this.n).fill(1); }
   put(w, cmd, a, d, force = false) {
     const k = cmd * 512 + a;
     if (!force && this.r.get(k) === d) return;
     this.r.set(k, d); w.push([cmd, a, d]);
   }
+  // a voice's key: [keyed now?, a new note (key off first)?]; the volume a
+  // released note keeps (its release is heard)
+  key(k, v) {
+    const play = sounding(v), restart = play && (v.trig !== this.trig[k] || !this.on[k]);
+    this.trig[k] = v.trig;
+    if (play) this.vol[k] = v.vol;
+    return { play, restart, vol: this.vol[k] };
+  }
 }
 
-// OPLL: voices 0-8. Its one sound of your own is the last one a voice asked for.
+// OPLL: voices 0-8. Its one sound of your own is the one of the voice that
+// started a note last (of those playing one).
 export class OpllWriter extends FmWriter {
-  constructor() { super(9); this.cmd = 0x51; }
+  constructor() { super(9); this.cmd = 0x51; this.at = new Float64Array(9); this.t = 0; }
   init() { return [[0x51, 0x0e, 0x00], [0x51, 0x0f, 0x00]]; }
   frame(w, vs, data) {
-    for (let k = 0; k < Math.min(9, vs.length); k++) {
-      const v = vs[k], b = soundBytes(data, v.byte), s = unpackSound(b);
-      const play = sounding(v);
-      if (!s.rom && play) {
-        const [m, c] = s.ops, f = (o) => ((o.am & 1) << 7) | ((o.vib & 1) << 6) | ((o.sr ? 0 : 1) << 5) | ((o.ks & 1) << 4) | (o.mul & 15);
-        const regs = [f(m), f(c), m.tl & 63, ((c.ws & 1) << 4) | ((m.ws & 1) << 3) | (s.fb & 7),
-          ((m.ar & 15) << 4) | (m.dr & 15), ((c.ar & 15) << 4) | (c.dr & 15), (m.sl << 4) | m.rr, (c.sl << 4) | c.rr];
-        regs.forEach((d, a) => this.put(w, 0x51, a, d));
-      }
+    this.t++;
+    const n = Math.min(9, vs.length), snd = [];
+    for (let k = 0; k < n; k++) {
+      snd[k] = unpackSound(soundBytes(data, vs[k].byte));
+      if (sounding(vs[k]) && vs[k].trig !== this.trig[k]) this.at[k] = this.t;
+    }
+    // the sound of its own
+    let own = -1;
+    for (let k = 0; k < n; k++) if (!snd[k].rom && sounding(vs[k]) && (own < 0 || this.at[k] > this.at[own])) own = k;
+    if (own >= 0) {
+      const s = snd[own], [m, c] = s.ops, f = (o) => ((o.am & 1) << 7) | ((o.vib & 1) << 6) | ((o.sr ? 0 : 1) << 5) | ((o.ks & 1) << 4) | (o.mul & 15);
+      [f(m), f(c), m.tl & 63, ((c.ws & 1) << 4) | ((m.ws & 1) << 3) | (s.fb & 7),
+        ((m.ar & 15) << 4) | (m.dr & 15), ((c.ar & 15) << 4) | (c.dr & 15), (m.sl << 4) | m.rr, (c.sl << 4) | c.rr].forEach((d, a) => this.put(w, 0x51, a, d));
+    }
+    for (let k = 0; k < n; k++) {
+      const v = vs[k], s = snd[k], { play, restart, vol } = this.key(k, v);
       const [fnum, block] = fnumOf(hzOf(v.per), 49716, 19, 511);
-      this.put(w, 0x51, 0x30 + k, (s.rom << 4) | (play ? 15 - Math.min(15, v.vol) : 15));
+      // (the carrier's TL: softer, as the volume, 3 dB a step)
+      const att = Math.min(15, 15 - Math.min(15, vol) + (s.rom ? 0 : Math.round((s.ops[1].tl & 63) / 4)));
+      this.put(w, 0x51, 0x30 + k, (s.rom << 4) | att);
       this.put(w, 0x51, 0x10 + k, fnum & 255);
       const hi = (block << 1) | (fnum >> 8);
-      if (play && (v.trig !== this.trig[k] || !this.on[k])) {
+      if (restart) {
         if (this.on[k]) w.push([0x51, 0x20 + k, hi]);
         this.r.set(0x51 * 512 + 0x20 + k, hi | 0x10);
         w.push([0x51, 0x20 + k, hi | 0x10, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
-      } else if (!play) { this.put(w, 0x51, 0x20 + k, hi); this.on[k] = 0; }
-      else this.put(w, 0x51, 0x20 + k, hi | 0x10);
-      this.trig[k] = v.trig;
+      } else if (!play) { this.put(w, 0x51, 0x20 + k, hi); this.on[k] = 0; } else this.put(w, 0x51, 0x20 + k, hi | 0x10);
     }
   }
 }
@@ -167,12 +193,12 @@ export class Opl3Writer extends FmWriter {
   init() { return [[0x5f, 0x05, 0x01], [0x5f, 0x04, 0x00], [0x5e, 0x01, 0x20], [0x5e, 0x08, 0x00], [0x5e, 0xbd, 0x00]]; }
   frame(w, vs, data, pan = []) {
     for (let k = 0; k < Math.min(this.n, vs.length); k++) {
-      const v = vs[k], s = unpackSound(soundBytes(data, v.byte)), play = sounding(v);
+      const v = vs[k], s = unpackSound(soundBytes(data, v.byte)), { play, restart, vol } = this.key(k, v);
       const cmd = k < 9 ? 0x5e : 0x5f, n = k % 9, sl = OPL_SLOT[n], car = carriers('opl', s.alg);
       s.ops.slice(0, 2).forEach((o, i) => {
         const a = sl + i * 3;
         this.put(w, cmd, 0x20 + a, ((o.am & 1) << 7) | ((o.vib & 1) << 6) | ((o.sr ? 0 : 1) << 5) | ((o.ks & 1) << 4) | (o.mul & 15));
-        this.put(w, cmd, 0x40 + a, car.includes(i) ? volTl(o.tl & 63, play ? v.vol : 0, 63) : o.tl & 63);
+        this.put(w, cmd, 0x40 + a, car.includes(i) ? volTl(o.tl & 63, vol, 63) : o.tl & 63);
         this.put(w, cmd, 0x60 + a, ((o.ar & 15) << 4) | (o.dr & 15));
         this.put(w, cmd, 0x80 + a, (o.sl << 4) | o.rr);
         this.put(w, cmd, 0xe0 + a, o.ws & 7);
@@ -181,32 +207,34 @@ export class Opl3Writer extends FmWriter {
       const [fnum, block] = fnumOf(hzOf(v.per), 49716, 20, 1023);
       this.put(w, cmd, 0xa0 + n, fnum & 255);
       const hi = (block << 2) | (fnum >> 8);
-      if (play && (v.trig !== this.trig[k] || !this.on[k])) {
+      if (restart) {
         if (this.on[k]) w.push([cmd, 0xb0 + n, hi]);
         this.r.set(cmd * 512 + 0xb0 + n, hi | 0x20);
         w.push([cmd, 0xb0 + n, hi | 0x20, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
-      } else if (!play) { this.put(w, cmd, 0xb0 + n, hi); this.on[k] = 0; }
-      else this.put(w, cmd, 0xb0 + n, hi | 0x20);
-      this.trig[k] = v.trig;
+      } else if (!play) { this.put(w, cmd, 0xb0 + n, hi); this.on[k] = 0; } else this.put(w, cmd, 0xb0 + n, hi | 0x20);
     }
   }
 }
 
-// OPN2: voices 0-5, stereo; dac: the voice (5) the DAC plays instead, or -1
+// OPN2: voices 0-5, stereo; dac: the voice (5) the DAC plays instead, or -1;
+// clock: the chip's (the VGM file's header says the same)
+export const OPN2_NTSC = 7670454, OPN2_PAL = 7600489;
 const OPN_REG = [0, 8, 4, 12];          // S1 S2 S3 S4 → register offsets
 export class Opn2Writer extends FmWriter {
-  constructor() { super(6); }
+  constructor() { super(6); this.clock = OPN2_NTSC; }
   init() { return [[0x52, 0x22, 0x00], [0x52, 0x27, 0x00], [0x52, 0x2b, 0x00], ...[0, 1, 2, 4, 5, 6].map((c) => [0x52, 0x28, c])]; }
+  // a voice keyed off now (the DAC takes it over)
+  off(w, k) { if (this.on[k]) { w.push([0x52, 0x28, k < 3 ? k : k + 1]); this.on[k] = 0; } }
   frame(w, vs, data, pan = [], dac = -1) {
     for (let k = 0; k < Math.min(6, vs.length); k++) {
-      if (k === dac) continue;
-      const v = vs[k], s = unpackSound(soundBytes(data, v.byte)), play = sounding(v);
+      if (k === dac) { this.off(w, k); this.trig[k] = vs[k].trig; continue; }
+      const v = vs[k], s = unpackSound(soundBytes(data, v.byte)), { play, restart, vol } = this.key(k, v);
       const cmd = k < 3 ? 0x52 : 0x53, n = k % 3, car = carriers('opn', s.alg), key = k < 3 ? k : k + 1;
       s.ops.forEach((o, i) => {
         const a = OPN_REG[i] + n;
         this.put(w, cmd, 0x30 + a, ((o.dt & 7) << 4) | (o.mul & 15));
-        this.put(w, cmd, 0x40 + a, car.includes(i) ? volTl(o.tl & 127, play ? v.vol : 0, 127) : o.tl & 127);
+        this.put(w, cmd, 0x40 + a, car.includes(i) ? volTl(o.tl & 127, vol, 127) : o.tl & 127);
         this.put(w, cmd, 0x50 + a, ((o.ks & 3) << 6) | (o.ar & 31));
         this.put(w, cmd, 0x60 + a, ((o.am & 1) << 7) | (o.dr & 31));
         this.put(w, cmd, 0x70 + a, o.sr & 31);
@@ -214,18 +242,18 @@ export class Opn2Writer extends FmWriter {
         this.put(w, cmd, 0x90 + a, 0);
       });
       this.put(w, cmd, 0xb0 + n, ((s.fb & 7) << 3) | (s.alg & 7));
-      this.put(w, cmd, 0xb4 + n, panBits(pan[k]) === 3 ? 0xc0 : panBits(pan[k]) === 1 ? 0x80 : 0x40);
-      const [fnum, block] = fnumOf(hzOf(v.per), 7670454 / 144, 21, 2047);
+      const pb = panBits(pan[k]);
+      this.put(w, cmd, 0xb4 + n, (pb & 1 ? 0x80 : 0) | (pb & 2 ? 0x40 : 0));
+      const [fnum, block] = fnumOf(hzOf(v.per), this.clock / 144, 21, 2047);
       const hi = (block << 3) | (fnum >> 8), lo = fnum & 255;
       if (this.r.get(cmd * 512 + 0xa4 + n) !== hi || this.r.get(cmd * 512 + 0xa0 + n) !== lo) {
         this.put(w, cmd, 0xa4 + n, hi, true); this.put(w, cmd, 0xa0 + n, lo, true);
       }
-      if (play && (v.trig !== this.trig[k] || !this.on[k])) {
+      if (restart) {
         if (this.on[k]) w.push([0x52, 0x28, key]);
         w.push([0x52, 0x28, 0xf0 | key, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
-      } else if (!play && this.on[k]) { w.push([0x52, 0x28, key]); this.on[k] = 0; }
-      this.trig[k] = v.trig;
+      } else if (!play) this.off(w, k);
     }
   }
 }

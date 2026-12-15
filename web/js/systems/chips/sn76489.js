@@ -21,7 +21,7 @@ export class SN76489 {
     this.acc = 0;
     this.lv = new Float64Array(4);
     this.mix = new ChanMix(4);
-    this.gain = 0.3;
+    this.gain = 0.25;
   }
 
   write(cmd, _a, d) {
@@ -83,12 +83,18 @@ export class SnWriter {
   constructor(cmd = 0x50) { this.cmd = cmd; this.reset(); }
   reset() { this.tone = [-1, -1, -1]; this.att = [-1, -1, -1, -1]; this.nreg = -1; this.stereo = -1; this.ntrig = -1; }
   frame(w, tones, noise, ratio = 1, pan = []) {
-    const cmd = this.cmd, per = (v) => Math.max(1, Math.min(1023, Math.round(v.per * ratio)));
-    // noise "follows voice C": C's period gives the noise its pitch
+    // a period (10 bits: a note too low for it plays octaves up)
+    const cmd = this.cmd, per = (v, div = 1) => {
+      let p = v.per * ratio / div;
+      while (p > 1023) p /= 2;
+      return Math.max(1, Math.round(p));
+    };
+    // noise "follows voice C": C's period gives the noise its pitch (the
+    // periodic kind repeats every 16 steps: C plays 4 octaves up for it)
     const follow = noise && (noise.byte & 3) === 3 && noise.vol && (noise.tone || noise.noise);
     tones.forEach((v, c) => {
       let p = v ? per(v) : 1, a = v && v.tone && v.vol ? 15 - v.vol : 15;
-      if (c === 2 && follow) p = per(noise);
+      if (c === 2 && follow) p = per(noise, noise.byte & 4 ? 1 : 16);
       if (p !== this.tone[c]) { w.push([cmd, 0x80 | (c << 5) | (p & 15)], [cmd, (p >> 4) & 0x3f]); this.tone[c] = p; }
       if (a !== this.att[c]) { w.push([cmd, 0x90 | (c << 5) | a]); this.att[c] = a; }
     });
@@ -99,9 +105,9 @@ export class SnWriter {
       this.ntrig = noise.trig;
       if (a !== this.att[3]) { w.push([cmd, 0xf0 | a]); this.att[3] = a; }
     }
-    // the Game Gear's stereo, when the mixer pans a voice hard to one side
+    // the Game Gear's stereo, when the mixer pans a voice (nearly) hard to one side
     let st = 0;
-    for (let c = 0; c < 4; c++) { const p = pan[c] ?? 0; if (p < 0.34) st |= 0x10 << c; if (p > -0.34) st |= 1 << c; }
+    for (let c = 0; c < 4; c++) { const p = pan[c] ?? 0; if (p < 0.75) st |= 0x10 << c; if (p > -0.75) st |= 1 << c; }
     if (st !== 0xff || this.stereo >= 0) { if (st !== this.stereo) { w.push([cmd === 0x50 ? 0x4f : 0x3f, st]); this.stereo = st; } }
     return w;
   }

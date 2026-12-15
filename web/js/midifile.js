@@ -125,7 +125,7 @@ const insFor = (i, v) => (v >= 3 ? SCCINS + ((i & 15) || 1) : i);
 
 export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPerBeat = 4, transpose = 0, name = 'MIDI' }) {
   const song = new Song(base.data.subarray(0, 1696));
-  song.data.set(base.data.subarray(SCCIBASE), SCCIBASE);      // SCC instruments, waves, samples
+  song.data.set(base.data.subarray(SCCIBASE, Math.min(base.data.length, song.data.length)), SCCIBASE);      // SCC instruments, waves, samples
   if (Object.values(voices).some((v) => v >= 3)) sccDefaults(song);   // SCC sounds, if it had none
   song.name = name.slice(0, 16);
   song.patlen = 64;
@@ -296,6 +296,8 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, name
     out.push(...vlq(Math.max(0, songEnd - t)), 0xff, 0x2f, 0);   // every track lasts the whole song
     return [0x4d, 0x54, 0x72, 0x6b, (out.length >>> 24) & 255, (out.length >> 16) & 255, (out.length >> 8) & 255, out.length & 255, ...out];
   };
+  // an instrument's number as the tracker shows it: 1-F, or S1-SF for the SCC bank
+  const hex1 = (i) => `${i >= SCCINS ? 'S' : ''}${(i >= SCCINS ? i - SCCINS : i).toString(16).toUpperCase()}`;
   const tracks = [];
   // the tempo track: rows per second = hz / speed
   const t0 = tempos.map(({ tick: tk, speed: sp }) => {
@@ -304,7 +306,8 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, name
   });
   t0.unshift({ tick: 0, bytes: [0xff, 0x03, ...vlq(song.name.length), ...text(song.name)] });
   tracks.push(track(t0));
-  const keys = [...events.keys()].filter((k) => events.get(k).length).sort();
+  const keys = [...events.keys()].filter((k) => events.get(k).length)
+    .sort((a, b) => { const [va, ia] = a.split(':').map(Number), [vb, ib] = b.split(':').map(Number); return va - vb || ia - ib; });
   // a channel for each track; with more tracks than channels, the channel of
   // the track's voice (a voice plays one note at a time, so they never overlap)
   const own = keys.length <= 15;
@@ -312,7 +315,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, name
   for (const key of keys) {
     const [v, i] = key.split(':').map(Number);
     if (!own) ch = v < 9 ? v : Math.min(15, v + 1);   // (channel 10 is drums)
-    const nm = `${names[v]} ${song.insName(i) || `INS ${i & 15}`}`;
+    const nm = `${names[v]} ${song.insName(i) || `INS ${hex1(i)}`}`;
     const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
     for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
     const rank = (e) => (e.bytes[0] === 0xff ? 0 : e.bytes[0] & 0xf0);

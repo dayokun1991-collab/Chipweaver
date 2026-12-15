@@ -85,7 +85,11 @@ export function songClass({ magic, kind, voices, banks, fx2 = false, accept = []
       const m = b.slice();
       for (let i = 0; i < 6; i++) m[i] = MSX_MAGIC.charCodeAt(i);
       let s;
-      try { s = this.fromMTK(m); } catch (err) { throw new Error(err.message.replace(/\(\.MTK\)|\.MTK/g, '').replace('MSXTRACK song', kind)); }
+      try { s = this.fromMTK(m); } catch (err) {
+        // (the magic is right here, so "not a song" means it is cut short)
+        throw new Error(/^Not a /.test(err.message) ? `The ${kind} file is damaged (cut short)`
+          : err.message.replace('.MTK file', `${kind} file`).replace('.MTK version', 'version'));
+      }
       // the same safety fixes as for the first bank's instruments
       const d = s.data;
       for (let i = 1; i < NINS; i++) {
@@ -132,24 +136,30 @@ function scrub(d, { voices, fx2, bank2, samples = false, env = false, sounds = f
 // instrument bank. sampleVoices: voices that play the instruments' sample
 // drums through the chip (NES DPCM, Mega Drive DAC): c.smp is the sample
 // number (0: none) and c.smpTrig counts the starts.
-export function engineClass({ voices, banks, sampleVoices = [] }) {
+export function engineClass({ voices, banks, sampleVoices = [], fx2 = false }) {
   return class VEngine extends Engine {
     get voiceList() { return this._list; }
     voice(v) { return this._list[v] ?? this.ch[0]; }
 
     resetChans() {
+      // the note counters go on counting (a driver sees a note started again
+      // as a new note, also when playing starts again with no frame between)
+      const counts = (this._list || []).map((c) => [c.trig | 0, c.smpTrig | 0]);
       super.resetChans();
       const old = this.xch || [];
       this.xch = Array.from({ length: NXV }, (_, k) => { const c = newChannel(); c.mute = old[k]?.mute || 0; return c; });
       this._list = [...this.ch, ...this.scc, ...this.xch].slice(0, voices);
-      this._list.forEach((c, v) => { c.bank = bankAddr(banks[v]); this.setInstr(c, 1); });
+      this._list.forEach((c, v) => { c.bank = bankAddr(banks[v]); this.setInstr(c, 1); [c.trig, c.smpTrig] = counts[v] || [0, 0]; });
+      this.noFx2 = !fx2;                 // (a second effect column this system does not have: not played)
     }
 
-    // the extra voices (8-15): their cells after the SCC area's, their ticks after its
+    // the voices it has (the cells of voices it does not have are not played),
+    // then the extra voices (8-15): their cells after the SCC area's
     sccRow() {
-      super.sccRow();
+      let a = SCCPBASE + this.curPat * SCCPSIZE + this.dispRow * SCCROW;
+      this.withScc(() => { for (const c of this.scc.slice(0, Math.max(0, voices - 3))) { this.processCell(c, a); a += 4; } });
       if (voices <= 8) return;
-      let a = XPBASE + this.curPat * XPSIZE + this.dispRow * XROW;
+      a = XPBASE + this.curPat * XPSIZE + this.dispRow * XROW;
       for (const c of this.xch.slice(0, voices - 8)) { this.processCell(c, a); a += 4; }
     }
     sccTicks() {

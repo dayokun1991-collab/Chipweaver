@@ -8,7 +8,7 @@ import { makeSystem } from './common/system.js';
 import { songClass, engineClass, putInstruments } from './common/voices.js';
 import { VPlayer, makeDriverVgm } from './common/driver.js';
 import { psgStarters, psgRack } from './common/starters.js';
-import { NesApu, NES_CLOCK, NES_PAL_CLOCK, DMC_RATE } from './chips/nesapu.js';
+import { NesApu, NES_CLOCK, NES_PAL_CLOCK, dmcRates } from './chips/nesapu.js';
 import { SMPBASE, SMPDATA, SMPMAX, NSMP } from '../mtk.js';
 import { levelToAudio, SMP_RATE } from '../samples.js';
 
@@ -21,7 +21,7 @@ export const NesEngine = engineClass({ voices: VOICES, banks: BANKS, sampleVoice
 // each at a 64-byte boundary: { data, at: [k] -> { addr, len } }
 const DPCM_RATE = 9;                              // 11186 Hz (NTSC)
 export function dpcmSamples(d, clock = NES_CLOCK) {
-  const rate = clock / DMC_RATE[DPCM_RATE], out = [], at = [];
+  const rate = clock / dmcRates(clock)[DPCM_RATE], out = [], at = [];
   let addr = 0;
   for (let k = 1; k < NSMP; k++) {
     const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8);
@@ -48,13 +48,22 @@ export function dpcmSamples(d, clock = NES_CLOCK) {
 
 export class NesDriver {
   constructor() { this.hz = 60; this.pan = []; this.reset(); }
-  reset() { this.r = new Int16Array(0x18).fill(-1); this.trig = [-1, -1, -1, -1, -1]; this.dmc = false; }
+  // (forgets the registers; a sample drum that plays goes on, none starts)
+  reset() { this.r = new Int16Array(0x18).fill(-1); this.trig = [-1, -1, -1, -1, this.trig?.[4] ?? -1]; this.dmc = !!this.dmc; }
   init(d) {
     this.dpcm = dpcmSamples(d, this.hz === 50 ? NES_PAL_CLOCK : NES_CLOCK);
+    this.dpcmKey = this.dpcm.data.join();
     return [
       { block: 0xc2, addr: 0xc000, data: this.dpcm.data },
       [0xb4, 0x17, 0x40], [0xb4, 0x15, 0x0f], [0xb4, 0x01, 0x08], [0xb4, 0x05, 0x08], [0xb4, 0x08, 0x80], [0xb4, 0x11, 0x00],
     ];
+  }
+  // the song changed: its samples again when they did
+  songChanged(d) {
+    const p = dpcmSamples(d, this.hz === 50 ? NES_PAL_CLOCK : NES_CLOCK), key = p.data.join();
+    if (key === this.dpcmKey) { this.dpcm = p; return []; }
+    this.dpcm = p; this.dpcmKey = key;
+    return [{ block: 0xc2, addr: 0xc000, data: p.data }];
   }
   frame(vs) {
     const w = [], r = this.r, ratio = this.hz === 50 ? NES_PAL_CLOCK / NES_CLOCK : 1;
@@ -63,7 +72,10 @@ export class NesDriver {
     const sounds = (v) => !v.mute && v.vol > 0 && (v.tone || v.noise);
     // pulses A, B
     for (let c = 0; c < 2; c++) {
-      const v = vs[c], b = c * 4, t = Math.max(8, Math.min(2047, Math.round(v.per * ratio) - 1));
+      // (11 bits: a note too low for them plays octaves up)
+      let p = vs[c].per * ratio;
+      while (p > 2048) p /= 2;
+      const v = vs[c], b = c * 4, t = Math.max(8, Math.min(2047, Math.round(p) - 1));
       set(b, ((v.byte & 3) << 6) | 0x30 | (sounds(v) && v.tone ? v.vol : 0));
       set(b + 2, t & 255);
       // the high byte restarts the pulse: only when it changes or a note starts
@@ -95,6 +107,7 @@ export class NesDriver {
           w.push([0xb4, 0x15, 0x0f]);
           set(0x10, Math.max(0, Math.min(15, DPCM_RATE + v.note - 49)), true);
           set(0x12, s.a, true); set(0x13, s.l, true);
+          set(0x11, 0x40, true);                       // (the level the samples were made from)
           w.push([0xb4, 0x15, 0x1f]);
           this.dmc = true;
         }
@@ -110,7 +123,7 @@ export class NesPlayer extends VPlayer {
   static Driver = NesDriver;
   static RATES = RATES;
   createChips(sr) { this.apu = new NesApu(sr, this.hz === 50 ? NES_PAL_CLOCK : NES_CLOCK); return [[[0xb4, 'block'], this.apu]]; }
-  setHz(hz) { super.setHz(hz); if (this.apu) { this.apu.cps = (this.hz === 50 ? NES_PAL_CLOCK : NES_CLOCK) / this.sampleRate; this.fresh = true; } }
+  setHz(hz) { super.setHz(hz); if (this.apu) { this.apu.setClock(this.hz === 50 ? NES_PAL_CLOCK : NES_CLOCK, this.sampleRate); this.fresh = true; } }
   route(v) { return [this.apu, v]; }
 }
 

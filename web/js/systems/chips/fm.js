@@ -101,7 +101,8 @@ class FmCore {
   // the voice's sample (algorithms: OPL 0 FM 1 AM; OPN 0-7)
   voice(c, amDb, vib) {
     const op = c.op, d = this.modDepth;
-    const fbm = c.fb ? (c.fb1 + c.fb2) * 2 ** (c.fb - 1) / 32 : 0;
+    // (feedback 1-7: π/16 … 4π of the last two outputs' mean, in cycles)
+    const fbm = c.fb ? (c.fb1 + c.fb2) * 2 ** (c.fb - 1) / 64 : 0;
     const m = this.opOut(op[0], fbm, amDb, vib);
     c.fb2 = c.fb1; c.fb1 = m;
     if (op.length === 2) {
@@ -190,8 +191,8 @@ export class OPLL extends FmCore {
     c.fb = p[3] & 7; c.alg = 0;
     const lo = this.r[0x10 + k], hi = this.r[0x20 + k], fnum = lo | ((hi & 1) << 8), block = (hi >> 1) & 7;
     c.hz = fnum * this.base / 2 ** (19 - block); c.kc = block * 2 + (fnum >> 8);
-    // released: with "sustain" slowly (rate 5), else at the sound's release rate
-    if (!(hi & 0x10)) for (const o of c.op) { if (hi & 0x20) o.rr = 20; else if (!o.hold) o.rr = Math.max(o.rr, 28); }
+    // released: with "sustain" slowly (rate 5), a percussive sound at rate 7, else at its release rate
+    if (!(hi & 0x10)) for (const o of c.op) { if (hi & 0x20) o.rr = 20; else if (!o.hold) o.rr = 28; }
     this.setPitch(c);
   }
   write(_cmd, a, d) {

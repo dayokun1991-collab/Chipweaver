@@ -4,7 +4,7 @@ import { MSX } from '../systems/msx.js';
 import { NOTE_OFF, SCCINS, Song, clamp } from '../mtk.js';
 import { sccDefaults } from '../sccdefaults.js';
 import { parseMidi, midiToSong, defaultVoices, fromMidiNote } from '../midifile.js';
-import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc, updateTitle } from '../core.js';
+import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc, updateTitle, fetchSong } from '../core.js';
 import { enterNote } from './tracker.js';
 
 // ---------------------------------------------------------------------------
@@ -149,7 +149,12 @@ $('mi-groups').addEventListener('change', (e) => {
   [...s.options].forEach((o) => { const i = +o.value; o.textContent = `${scc ? 'S' : ''}${hex(i, 1)} ${insName(i, scc)}`; });
 });
 
-$('mi-go').addEventListener('click', (e) => {
+// the song whose sounds the import keeps: the open one when it is an MSX song
+// (MSX itself, or the AY machines, which share its layout); otherwise a new
+// MSX song, since the import makes an MSX song
+const msxLike = () => app.song.data.length === MSX.newSong().data.length && ['msx', 'zx', 'cpc', 'atarist'].includes(app.system.id);
+
+$('mi-go').addEventListener('click', async (e) => {
   e.preventDefault();
   const voices = {};
   dlg.querySelectorAll('[data-g]').forEach((s) => { if (+s.value < 8) voices[s.dataset.g] = +s.value; });
@@ -159,8 +164,12 @@ $('mi-go').addEventListener('click', (e) => {
   const rackNote = (i, n) => app.rack.find((c) => c.ins === i)?.note || n;
   const kick = findIns(/KICK/, 6), snare = findIns(/SNARE/, 7), hat = findIns(/HAT/, 8);
   const drums = [{ ins: kick, note: rackNote(kick, 25) }, { ins: snare, note: rackNote(snare, 37) }, { ins: hat, note: rackNote(hat, 61) }];
+  let base = app.song;
+  if (!msxLike()) {
+    try { base = await fetchSong('new.mtk', MSX); } catch { base = MSX.newSong(); sccDefaults(base); }
+  }
   const { song, cut, clamped } = midiToSong(parsed, {
-    voices, sounds, drums, base: app.song, hz: app.hz,
+    voices, sounds, drums, base, hz: app.hz,
     rowsPerBeat: +$('mi-rows').value, transpose: clamp(+$('mi-tr').value || 0, -48, 48), name: ((parsed.groups.every((g) => /^[A-H] /.test(g.name)) && parsed.title) || fileName).toUpperCase(),   // MSXTRACK's own files keep the song name
   });
   dlg.close();

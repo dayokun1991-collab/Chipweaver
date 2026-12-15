@@ -317,10 +317,10 @@ export class Song {
     const out = [];
     if (any(FX2BASE, FX2BASE + n * FX2SIZE)) out.push({ id: 'FX2 ', data: d.slice(FX2BASE, FX2BASE + n * FX2SIZE) });
     const pats = any(SCCPBASE, SCCPBASE + n * SCCPSIZE);
-    if (pats || (sounds && this.hasSccSounds())) {
-      out.push({ id: 'SCCI', data: d.slice(SCCIBASE, SCCIBASE + NINS * INSSZ) });
-      out.push({ id: 'SCCW', data: d.slice(SCCWBASE, SCCWBASE + NWAVES * WAVESZ) });
-    }
+    // (with SCC patterns both; else only the parts that hold sounds, so a song
+    // that keeps only waveforms, such as the FM systems' sounds, has no empty SCCI)
+    if (pats || (sounds && any(SCCIBASE, SCCIBASE + NINS * INSSZ))) out.push({ id: 'SCCI', data: d.slice(SCCIBASE, SCCIBASE + NINS * INSSZ) });
+    if (pats || (sounds && any(SCCWBASE, SCCWBASE + NWAVES * WAVESZ))) out.push({ id: 'SCCW', data: d.slice(SCCWBASE, SCCWBASE + NWAVES * WAVESZ) });
     if (pats) out.push({ id: 'SCCP', data: d.slice(SCCPBASE, SCCPBASE + n * SCCPSIZE) });
     if (d.length > TOTAL && any(XPBASE, XPBASE + n * XPSIZE)) out.push({ id: 'XPAT', data: d.slice(XPBASE, XPBASE + n * XPSIZE) });
     // samples: count, then per sample its length (2 bytes) and 4-bit data, 2 per byte

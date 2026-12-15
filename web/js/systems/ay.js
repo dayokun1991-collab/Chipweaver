@@ -26,7 +26,7 @@ function ayMachine({ id, name, title, magic, ext, clock, ayType, rates, ratesTit
     demo: 'demo.mtk',                              // (the MSX's: it plays the same on these)
     blank: 'new.mtk',                              // New: the MSX's starting sounds (the same chip)
     Song,
-    newSong: () => new Song(),
+    newSong() { const s = new Song(); s.data[0] = 6; s.data[1] = 64; s.data[2] = 1; return s; },   // (the header's defaults: speed, rows, length)
     clock, ayType,
     exports: ['mp3', 'wav', 'vgm', 'mid'],
     exportAbout: {
@@ -37,26 +37,26 @@ function ayMachine({ id, name, title, magic, ext, clock, ayType, rates, ratesTit
     },
     makeVgm: (data, opts) => makeVgm(data, { ...opts, clock, ayType, fps: fps[opts.hz] || rates[0].fps, hz: opts.hz in fps ? opts.hz : rates[0].hz, system: name }),
     mixerNote,
-    features: { library: true, samples: true },
+    features: { library: true, samples: true, msxsongs: true },
   });
 }
 
 export const ZX = ayMachine({
   id: 'zx', name: 'ZX Spectrum 128', title: 'ZX Spectrum 128 / +2 / +3 – AY-3-8912',
-  magic: 'ZXSTRK', ext: 'ztk', clock: 1773400, ayType: 0x00, chipName: 'AY-3-8912',
+  magic: 'ZXSTRK', ext: 'ztk', clock: 1773400, ayType: 0x01, chipName: 'AY-3-8912',
   rates: [{ hz: 50, fps: 50.021, label: '50 Hz' }], ratesTitle: 'The Spectrum 128 runs at 50 Hz',
-  mixerNote: 'Volume and panning apply in the browser and to exports (a Spectrum is mono; ABC stereo needs an add-on). The song file is not changed.',
+  mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files (a Spectrum is mono; ABC stereo needs an add-on). The song file is not changed.',
 });
 export const CPC = ayMachine({
   id: 'cpc', name: 'Amstrad CPC', title: 'Amstrad CPC 464 / 664 / 6128 – AY-3-8912',
-  magic: 'CPCTRK', ext: 'ctk', clock: 1000000, ayType: 0x00, chipName: 'AY-3-8912',
+  magic: 'CPCTRK', ext: 'ctk', clock: 1000000, ayType: 0x01, chipName: 'AY-3-8912',
   rates: [{ hz: 50, fps: 50.08, label: '50 Hz' }], ratesTitle: 'The CPC runs at 50 Hz',
-  mixerNote: 'Volume and panning apply in the browser and to exports (the CPC\'s stereo socket puts A left, B in the middle and C right). The song file is not changed.',
+  mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files (the CPC\'s stereo socket puts A left, B in the middle and C right). The song file is not changed.',
 });
 export const ST = ayMachine({
   id: 'atarist', name: 'Atari ST', title: 'Atari ST / STE – YM2149',
   magic: 'ATSTRK', ext: 'atk', clock: 2000000, ayType: 0x10, chipName: 'YM2149',
   rates: [{ hz: 50, fps: 50.053, label: '50 Hz (PAL)' }, { hz: 60, fps: 60.0, label: '60 Hz (NTSC)' }],
   ratesTitle: 'Video frequency: 50 Hz (European ST) or 60 Hz (US ST)',
-  mixerNote: 'Volume and panning apply in the browser and to exports (an ST is mono). The song file is not changed.',
+  mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files (an ST is mono). The song file is not changed.',
 });

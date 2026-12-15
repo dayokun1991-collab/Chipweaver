@@ -26,7 +26,7 @@ export function makeSystem(o) {
     isSongFile: (b) => o.Song.isFile(b),
     prepare(song, app) { app.scc = false; },
     savedNote: '',
-    mixerNote: 'Volume and panning apply in the browser and to exports; the song file is not changed.',
+    mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports. VGM files keep the chip\'s own volume and only the panning the chip can do. The song file is not changed.',
     features: {},
     ...o,
   };

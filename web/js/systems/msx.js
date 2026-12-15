@@ -84,8 +84,8 @@ export const MSX = {
   },
   makeVgm: (data, opts) => makeVgm(data, opts),
   savedNote: 'it also loads on a real MSX',
-  mixerNote: 'Volume and panning apply in the browser and to exports. A real MSX is mono; the .MTK file is not changed.',
+  mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files. A real MSX is mono; the .MTK file is not changed.',
   // the MSX's own windows and tools
   // (each is shown only for a system that has it: data-feature in index.html)
-  features: { sfx: true, library: true, samples: true, waves: true, scc: true },
+  features: { sfx: true, library: true, samples: true, waves: true, scc: true, msxsongs: true },
 };

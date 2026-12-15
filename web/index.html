@@ -13,10 +13,10 @@
 
   <nav class="group file" aria-label="File">
     <button id="btn-new" title="New song">New</button>
-    <button id="btn-open" title="Open a .MTK song, or import a MIDI file (.mid)">Open…</button>
+    <button id="btn-open" title="Open a song, or import a MIDI file (.mid)">Open…</button>
     <input id="file-open" type="file" accept=".mtk,.MTK,.mid,.midi,.MID" hidden>
-    <button id="btn-save" title="Save as .MTK (Ctrl+S) – loads on a real MSX too">Save</button>
-    <button id="btn-export" class="accent" title="Export MP3 or WAV">Export</button>
+    <button id="btn-save" title="Save the song (Ctrl+S)">Save</button>
+    <button id="btn-export" class="accent" title="Export MP3, WAV, VGM, MIDI and more">Export</button>
   </nav>
 
   <nav class="group transport" aria-label="Transport">
@@ -99,9 +99,9 @@
       <details>
         <summary>Example songs</summary>
         <div class="songs-list">
-          <button data-song="demo.mtk">Demo tune</button>
-          <button data-song="neon_run.mtk">Neon Run</button>
-          <button data-song="pixel_sunrise.mtk">Pixel Sunrise</button>
+          <button data-song="" title="The demo song of this system">Demo tune</button>
+          <button data-song="neon_run.mtk" data-feature="msxsongs" title="An MSX song (PSG and SCC)">Neon Run</button>
+          <button data-song="pixel_sunrise.mtk" data-feature="msxsongs" title="An MSX song (PSG and SCC)">Pixel Sunrise</button>
         </div>
       </details>
     </div>
@@ -257,7 +257,7 @@
         <span class="note" id="smp-info"></span>
       </div>
       <div class="smp-edit psg-only smp-only" id="smp-edit" hidden>
-        <canvas id="smp-wave" width="480" height="56" title="The sample as the MSX plays it: 16 volume levels"></canvas>
+        <canvas id="smp-wave" width="480" height="56" title="The sample as the chip plays it"></canvas>
         <div class="btnrow">
           <select id="smp-kit" title="Put a drum from the built-in kit in this sample slot"><option value="">Built-in drum…</option></select>
           <button id="smp-wav" title="Turn a sound file (WAV, MP3, OGG) into a 4-bit sample: up to 0.53 seconds">Sound file…</button>

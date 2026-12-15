@@ -156,8 +156,11 @@ $('pat-list').addEventListener('click', (e) => {
 document.querySelector('.songs-list').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b || !await confirmDiscard()) return;
-  // (the example songs are MSX songs)
-  try { loadSong(await fetchSong(b.dataset.song, MSX), `${b.textContent} loaded`, null, { system: MSX }); } catch (err) { showStatus(err.message); }
+  // Demo tune: this system's own demo; the others are MSX songs (on another
+  // system they switch to the MSX, and the status says so)
+  const own = !b.dataset.song, system = own ? app.system : MSX;
+  const msg = `${b.textContent} loaded${system !== app.system ? ' (an MSX song: the system is now MSX)' : ''}`;
+  try { loadSong(await fetchSong(own ? app.system.demo : b.dataset.song, system), msg, null, { system }); } catch (err) { showStatus(err.message); }
 });
 
 // a number field: one undo step per real change, and it shows the value kept

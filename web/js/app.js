@@ -6,9 +6,10 @@ import { makeRom, loadTemplate } from './rom.js';
 import { songToMidi } from './midifile.js';
 import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
+import { MSX } from './systems/msx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, SYSTEMS, systemById, systemOfFile, songExtRe, SONG_EXTS, feature, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, insChip, firstVoiceOf, setVal, updateTitle,
+  loadSong, fetchSong, SYSTEMS, systemById, systemOfFile, songExtRe, SONG_EXTS, feature, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, voiceCount, insChip, firstVoiceOf, setVal, updateTitle,
   commitField, fileName, songLabel, discardAutosave, keyOf, punctOf,
 } from './core.js';
 import './views/browser.js';
@@ -156,8 +157,9 @@ document.addEventListener('keydown', (e) => {
   const fkeys = { F5: () => $('v-playlist').click(), F6: () => setView('rack'), F7: () => setView('roll'), F8: () => setView('tracker'), F9: () => $('v-mixer').click() };
   if (fkeys[k]) { e.preventDefault(); fkeys[k](); return; }
   if (mod && k === 's') { e.preventDefault(); saveMTK(e.shiftKey && !!desk); return; }   // also from a text field
-  // (a dropdown has no undo of its own: Ctrl+Z/Y there undo the song)
-  const listUndo = e.target.tagName === 'SELECT' && mod && (k === 'z' || k === 'y');
+  // (a dropdown has no undo of its own, nor a field not typed in yet, such as
+  // the next one after Tab: Ctrl+Z/Y there undo the song)
+  const listUndo = (e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && !e.target.dataset.typing)) && mod && (k === 'z' || k === 'y');
   // (a control just used with the mouse: Space plays, as anywhere else)
   const mouseSpace = k === ' ' && !mod && e.target === clicked && !e.target.closest('dialog');
   if (isTyping(e.target) && !listUndo && !mouseSpace) return;
@@ -265,6 +267,8 @@ $('system').onchange = async (e) => {
   if (!await confirmDiscard()) { e.target.value = app.system.id; return; }
   try {
     loadSong(system.blank ? await fetchSong(system.blank, system) : system.newSong(), `New ${system.name} song`, null, { system });
+    // a new system starts at its own first frame rate (as a fresh start does)
+    if (app.hz !== system.rates[0].hz) { app.hz = system.rates[0].hz; audio.send({ type: 'hz', hz: app.hz }); $('hz').value = String(app.hz); saveUI(); renderAll(); }
   } catch (err) { e.target.value = app.system.id; showStatus(err.message); }
 };
 
@@ -288,7 +292,9 @@ function openBytes(buf, name, path = null) {
         o += 8 + len + (len & 1);
       }
     }
-    const system = systemOfFile(b, name);
+    let system = systemOfFile(b, name);
+    // an MSX song without SCC voices in one of the AY machines: it stays in that machine
+    if (system === MSX && app.system !== MSX && feature('msxsongs') && !MSX.songFromFile(b).extChunks().some((c) => c.id === 'SCCP')) system = app.system;
     if (tag(0) === 'MThd') openMidiImport(buf, name);
     else if (/\.(mid|midi|rmi)$/i.test(name)) showStatus(`${name} is not a MIDI file, or it is damaged`, 8000);
     // (no system knows it: the current one's message says what is wrong)
@@ -625,6 +631,9 @@ if (desk) {
     note = `The song from last time is for a system this version doesn't have (${restored.unknown}): it stays saved, for that version, until you change or open a song`;
     keep = true;
     restored = null;
+  } else if (restored?.damaged) {
+    note = 'The song from last time could not be read (its autosave is damaged): this is the demo song';
+    restored = null;
   }
   let system = app.system;
   if (restored) { system = restored.system; song = restored.song; saved = restored.saved; path = restored.path; rack = ui?.rack?.length ? ui.rack : null; } else {
@@ -659,6 +668,8 @@ if (desk) {
   if (ui?.volume != null) { audio.volume = Math.min(1, Math.max(0, +ui.volume || 0)); $('volume').value = String(Math.round(audio.volume * 100)); }
   app.starting = false;                // (from now on the autosave keeps it)
   loadSong(song, null, rack, restored ? { system, scc: app.scc, path, saved, ...(clean !== undefined ? { clean } : {}) } : { system, keep });
+  // the cursor's voice from last time (loading the song's system resets it)
+  if (restored && ui) for (const k of ['ch', 'rollVoice']) if (Number.isInteger(ui[k]) && ui[k] >= 0 && ui[k] < voiceCount()) app[k] = ui[k];
   if (note) { showStatus(note, 10000); startNote = note; setTimeout(() => { startNote = ''; }, 10000); }
   desk?.ready();                        // now it can take files opened from outside
   setMode(app.mode);

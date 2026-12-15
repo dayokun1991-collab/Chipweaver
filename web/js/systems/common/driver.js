@@ -26,7 +26,8 @@ export class ChanMix {
   // a channel's sample x (around 0 or not): DC removed, added into the
   // outputs (gl, gr: the chip's own panning, 0 or 1 a side)
   add(outL, outR, i, ch, x, gl = 1, gr = 1) {
-    const y = x - this.dcIn[ch] + 0.9995 * this.dcOut[ch];
+    let y = x - this.dcIn[ch] + 0.9995 * this.dcOut[ch];
+    if (y > -1e-18 && y < 1e-18) y = 0;    // (no denormals: they are very slow)
     this.dcIn[ch] = x; this.dcOut[ch] = y;
     if (outR) { outL[i] += y * this.l[ch] * gl; outR[i] += y * this.r[ch] * gr; } else outL[i] += y * this.m[ch] * Math.max(gl, gr);
   }
@@ -56,7 +57,12 @@ export class VPlayer extends MsxPlayer {
     this.samplesPerFrame = this.sampleRate / r[this.hz];
     if (this.driver) this.driver.hz = this.hz;
   }
-  setSong(data) { this.engine.data.set(data); this.fresh = true; }
+  // a changed song (an edit, also while it plays): what the chips hold that
+  // comes from the song (sample memory) is written again; the rest stays
+  setSong(data) {
+    this.engine.data.set(data);
+    if (!this.fresh) for (const w of this.driver.songChanged?.(this.engine.data) || []) this.write(w);
+  }
   setMix(gain, pan) {
     this.engine.voiceList.forEach((_, v) => { const r = this.route(v); if (r) r[0].mix.set(r[1], gain[v] ?? 1, pan[v] ?? 0); });
     this.driver.pan = pan.slice();
@@ -88,7 +94,7 @@ export class VPlayer extends MsxPlayer {
     const e = this.engine;
     e.frame();
     const d = this.driver;
-    if (this.fresh) { this.fresh = false; for (const w of d.init(e.data)) this.write(w); }
+    if (this.fresh) { this.fresh = false; d.reset(); for (const w of d.init(e.data)) this.write(w); }
     this.timed.length = 0; this.tpos = 0; this.sinceFrame = 0;
     for (const w of d.frame(e.voices(), e)) {
       const t = Array.isArray(w) ? w[isOneByte(w[0]) ? 2 : 3] : 0;
@@ -139,7 +145,7 @@ export function makeDriverVgm(songData, { Engine, Driver, fps, hz = 60, header, 
   const wait = (n) => {
     while (n > 0) {
       const k = Math.min(n, 65535);
-      if (k === 735) cmd.push(0x62); else if (k === 882) cmd.push(0x63); else cmd.push(0x61, k & 255, k >> 8);
+      if (k === 735) cmd.push(0x62); else if (k === 882) cmd.push(0x63); else if (k <= 16) cmd.push(0x6f + k); else cmd.push(0x61, k & 255, k >> 8);
       n -= k;
     }
   };

@@ -38,7 +38,8 @@ const TUNE2 = [['A4', 0], ['C5', 2], ['E5', 4], ['A5', 8], ['G5', 12], ['F5', 16
 
 for (const [id, a] of Object.entries(ARRANGE)) {
   const sys = systemById(id), s = sys.newSong();
-  s.name = `${sys.name} DEMO`.slice(0, 16);
+  // (16 letters at most)
+  s.name = { nes: 'NES DEMO', gb: 'GAME BOY DEMO', sms: 'SMS DEMO', msxmusic: 'MSX-MUSIC DEMO', genesis: 'MEGA DRIVE DEMO', soundblaster: 'SB DEMO' }[id] || `${id.toUpperCase()} DEMO`.slice(0, 16);
   s.speed = 6;
   s.patlen = 64;
   const put = (p, r, [v, ins], note) => s.setCell(p, r, v, { note, ins, vol: null, fx: null, param: 0 });

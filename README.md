@@ -395,8 +395,7 @@ valid and that undo gets back to the start
 
 The Studio is built to make music for more than one machine. The **System**
 list in the toolbar picks the one the song is for: the **MSX** or the **PC
-Engine** (more are planned: the NES, the Game Boy, the Sega Genesis and the
-PC's Sound Blaster). Choosing another system starts a new
+Engine**, and the others in the table under "More systems" below. Choosing another system starts a new
 song for it; the song and its system are remembered together. Opening a song
 file picks its system from the file itself. An autosave from a version with a
 system this one doesn't have is left alone (with a message) until you change
@@ -449,8 +448,9 @@ instrument is named after what it does on the chip (DTY, NOI, SND, WAV).
 | Sound Blaster (PC) | A–I YMF262 (OPL3) FM | `.SBK` | the FM sound |
 | ZX Spectrum 128, Amstrad CPC, Atari ST | A–C AY-3-8910 / YM2149 | `.ZTK`, `.CTK`, `.ATK` | noise period |
 
-* The **AY machines** play MSX songs as they are (they open `.MTK` files,
-  envelope, sample drums and all) with the chip at the machine's clock
+* The **AY machines** play MSX songs as they are (an `.MTK` file without SCC
+  voices, opened while one of them is the system, stays in it: envelope,
+  sample drums and all; otherwise it opens as an MSX song) with the chip at the machine's clock
   (1.77, 1 and 2 MHz) and frame rate; the periods are scaled so the notes
   keep their pitch.
 * **NES**: voice E plays the song's sample drums as 1-bit DPCM (the sample

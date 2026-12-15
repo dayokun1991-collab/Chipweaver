@@ -36,7 +36,8 @@ export class GbDriver {
     const set = (a, v, force = false) => { if (force || r[a] !== v) { w.push([0xb3, a, v]); r[a] = v; return true; } return false; };
     if (r[0x16] < 0) { set(0x16, 0x80); set(0x14, 0x77); set(0x00, 0x00); }
     const sounds = (v) => !v.mute && v.vol > 0 && (v.tone || v.noise);
-    const x = (v, k) => Math.max(0, Math.min(2047, 2048 - Math.round(k * v.per / PSG_HZ)));
+    // the period register of a voice (a note too low for it plays octaves up)
+    const x = (v, k) => { let n = k * v.per / PSG_HZ; while (n > 2047) n /= 2; return Math.max(0, Math.min(2047, 2048 - Math.round(n))); };
     // pulses A, B and noise D: a new volume needs the voice started again
     for (const [c, b] of [[0, 0x01], [1, 0x06], [3, 0x10]]) {
       const v = vs[c], on = sounds(v) && (c === 3 || v.tone);
@@ -53,7 +54,8 @@ export class GbDriver {
     {
       const v = vs[2], on = sounds(v) && v.tone;
       const a = SCCWBASE + v.byte * WAVESZ, smp = Array.from(e.data.subarray(a, a + WAVESZ), (b) => (((b << 24) >> 24) + 128) >> 4), key = smp.join(',');
-      let start = on && v.trig !== this.trig[2];
+      // (its DAC off stops it: back on, it starts again)
+      let start = on && (v.trig !== this.trig[2] || r[0x0a] !== 0x80);
       if (on && key !== this.wave) {
         set(0x0a, 0x00);
         for (let k = 0; k < 16; k++) set(0x20 + k, (smp[k * 2] << 4) | smp[k * 2 + 1], true);
@@ -68,7 +70,7 @@ export class GbDriver {
     }
     // each voice left, right or both (the mixer's panning)
     let st = 0;
-    for (let c = 0; c < 4; c++) { const p = this.pan[c] ?? 0; if (p < 0.34) st |= 0x10 << c; if (p > -0.34) st |= 1 << c; }
+    for (let c = 0; c < 4; c++) { const p = this.pan[c] ?? 0; if (p < 0.75) st |= 0x10 << c; if (p > -0.75) st |= 1 << c; }
     set(0x15, st);
     return w;
   }
@@ -95,7 +97,7 @@ export const GB = makeSystem({
       byteRow: { label: 'DTY', max: 31, title: 'On A and B the duty 0-3 (12.5, 25, 50, 75%); on D the noise 0-15 (0 highest), +16 for the short kind' },
     },
     wave: {
-      label: 'WAV', name: 'Game Boy wave', voices: [2], bank: SCCINS, count: 15, wave: true, stepFlags: [1, 8],
+      label: 'WAV', name: 'Game Boy wave', voices: [2], bank: SCCINS, count: 15, wave: true, waveLevels: 16, stepFlags: [1, 8],
       waveTitle: 'Waveform 0-31 for this step',
       waveNote: 'Draw to change the waveform: every wave instrument that uses it changes too. The Game Boy plays it with 4-bit samples (16 levels) at four volumes: off, 25, 50 and 100%.',
     },

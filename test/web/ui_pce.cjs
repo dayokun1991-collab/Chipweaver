@@ -108,9 +108,10 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.waitForFunction(() => window.msxtrack.app.system.id === 'pce');
   check('opening the saved .PTK goes to the PC Engine again', await app((a) => a.song.name === 'PCE DEMO'));
   await page.evaluate(() => { document.querySelector('.songs-list').closest('details').open = true; });
+  check('the MSX example songs are hidden on the PC Engine', await page.isHidden('.songs-list [data-song="neon_run.mtk"]'));
   await page.click('.songs-list button');
-  await page.waitForFunction(() => window.msxtrack.app.system.id === 'msx');
-  check('an example song is an MSX song', true);
+  await page.waitForTimeout(800);
+  check('Demo tune: the PC Engine demo, still on the PC Engine', await app((a) => a.system.id === 'pce' && a.song.name === 'PCE DEMO'));
 
   check('no errors in the page', errors.length === 0, errors.slice(0, 3).join(' | '));
   fs.rmSync(tmp, { recursive: true, force: true });

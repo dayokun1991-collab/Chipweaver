@@ -317,6 +317,7 @@ export function setSystem(system) {
   app.mixer = { gain: new Array(system.maxVoices).fill(1), pan: new Array(system.maxVoices).fill(0) };
   app.ch = 0; app.rollVoice = 0; app.col = 0;
   app.ins = Object.values(system.chips)[0].bank + 1;
+  app.clipTrack = app.clipPattern = app.clipIns = null;   // another system's patterns and sounds do not fit
   audio.send({ type: 'system', system: system.id });
   audio.send({ type: 'mute', mute: app.mute });
   audio.send({ type: 'mix', ...app.mixer });
@@ -335,6 +336,7 @@ export function loadSong(song, label, rack = null, opts = {}) {
   app.redo.length = 0;
   app.ord = 0; app.row = 0;
   app.pat = song.order(0);
+  app.fmSound = null;                        // (the FM editor shows the instrument's own sound again)
   app.saved = opts.saved ?? true;            // (false: a song with changes to save, such as a MIDI import)
   app.filePath = opts.path || null;          // desktop: the .MTK file it came from (Save writes there)
   // the song as in its file (for "Don't Save"); none for a song not from a file
@@ -373,7 +375,7 @@ export async function confirmDiscard() {
   commitField();
   if (app.saved) return true;
   const desk = window.msxdesk;
-  if (!desk) return window.confirm('The current song has changes that are not saved as .MTK. Throw them away?');
+  if (!desk) return window.confirm('The current song has changes that are not saved. Throw them away?');
   if (app.asking) return false;              // a question is already up
   app.asking = true;
   try {
@@ -509,7 +511,7 @@ export function restoreSong() {
     const b = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
     return { system, song: system.songFromFile(b), saved: !!j.saved, path: typeof j.path === 'string' ? j.path : null };
-  } catch { return null; }
+  } catch { return { damaged: true }; }       // (there is one, but it can't be read)
 }
 
 // window layout, rack and mixer are kept per browser (not in the .MTK file)
@@ -517,7 +519,7 @@ export function saveUI() {
   if (app.starting) return;                  // (the windows from last time are not restored yet)
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc, hz: app.hz, volume: audio.volume,
+      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, ch: app.ch, insUi: app.insUi, scc: app.scc, hz: app.hz, volume: audio.volume,
     }));
   } catch { /* storage unavailable */ }
 }

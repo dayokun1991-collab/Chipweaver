@@ -54,6 +54,7 @@ function render() {
   sel.value = app.fmSound;
   const pre = $('fm-preset');
   if (pre.options.length < 2) FM_STARTERS.forEach((st, n) => pre.add(new Option(st.name, n)));
+  if (document.activeElement !== pre) pre.value = '';   // (while it has focus the arrow keys go on from the one chosen)
   const rom = $('fm-rom');
   if (!rom.options.length) OPLL_ROM_NAMES.forEach((t, n) => rom.add(new Option(`${n} ${t}`, n)));
   rom.value = s.rom;
@@ -84,15 +85,30 @@ function render() {
     }
     h += '</tr>';
   }
-  const tb = $('fm-ops');
-  if (!tb.contains(document.activeElement)) tb.innerHTML = `${h}</tbody>`;
+  // a new table when its shape changes (focus stays on the same field);
+  // else only the values, so Tab and undo work while a field has focus
+  const tb = $('fm-ops'), shape = `${kindId}|${k.rom && s.rom ? 1 : 0}|${car.join()}`;
+  if (tb.dataset.shape !== shape) {
+    const f = tb.contains(document.activeElement) ? document.activeElement : null;
+    tb.innerHTML = `${h}</tbody>`;
+    tb.dataset.shape = shape;
+    if (f) tb.querySelector(`[data-op="${f.dataset.op}"][data-k="${f.dataset.k}"]`)?.focus();
+  } else {
+    for (const el of tb.querySelectorAll('[data-k]')) {
+      const op = s.ops[+el.dataset.op], key = el.dataset.k;
+      if (key === 'hold') el.checked = !op.sr;
+      else if (el.type === 'checkbox') el.checked = !!op[key];
+      else if (key === 'ws') el.value = op.ws;
+      else if (!(document.activeElement === el && el.dataset.typing)) el.value = Math.min(op[key], +el.max);
+    }
+  }
   $('fm-note').textContent = 'Every instrument that plays this sound changes too. On a voice the volume column and the instrument\'s volume steps make the carriers softer.';
 }
 
 $('fm-num').addEventListener('change', (e) => { app.fmSound = clamp(+e.target.value, 0, FM_SOUNDS - 1); render(); });
 $('fm-preset').addEventListener('change', (e) => {
+  if (e.target.value === '') return;
   const st = FM_STARTERS[+e.target.value];
-  e.target.value = '';
   if (!st) return;
   edit(() => { app.song.data.set(starterSound(st, kindOf()), soundOffset(app.fmSound)); });
   showStatus(`FM sound ${app.fmSound}: ${st.name}`);

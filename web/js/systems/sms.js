@@ -65,6 +65,6 @@ export const SMS = makeSystem({
   },
   makeVgm: (data, o) => makeDriverVgm(data, {
     Engine: SmsEngine, Driver: SmsDriver, fps: RATES[o.hz] || RATES[60], hz: o.hz === 50 ? 50 : 60, mixer: o.mixer, system: 'Sega Master System', title: o.title, date: o.date,
-    header(v) { v.setUint32(0x0c, o.hz === 50 ? PAL : NTSC, true); v.setUint16(0x28, 0x0009, true); v.setUint8(0x2a, 16, true); },
+    header(v) { v.setUint32(0x0c, o.hz === 50 ? PAL : NTSC, true); v.setUint16(0x28, 0x0009, true); v.setUint8(0x2a, 16); },
   }),
 });
