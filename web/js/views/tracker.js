@@ -1,5 +1,5 @@
 // Tracker window: the cartridge's pattern editor, with the same keys.
-import { noteName, NOTE_OFF, ROWS, clamp } from '../mtk.js';
+import { noteName, NOTE_OFF, clamp } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
@@ -93,6 +93,12 @@ function updateCursor(scroll = true) {
     row.classList.add('cur');
     const f = row.querySelector(`.cell[data-ch="${app.ch}"] .f[data-col="${app.col}"]`);
     if (f) f.classList.add('cur');
+    // a screen reader hears where the cursor is and what is there
+    if (document.activeElement === grid) {
+      const cell = row.querySelector(`.cell[data-ch="${app.ch}"]`);
+      const say = `Row ${hex(app.row, 2)}, voice ${voiceName(app.ch)}: ${(cell?.textContent || '').replace(/[.·]+/g, ' ').trim() || 'empty'}`;
+      if ($('trk-say').textContent !== say) $('trk-say').textContent = say;
+    }
     if (scroll) {
       // offsetTop is measured from the page, not from the grid: use the boxes
       const top = row.getBoundingClientRect().top - grid.getBoundingClientRect().top + grid.scrollTop;
@@ -257,11 +263,11 @@ function shiftTrack(dir) {
 function copy(whole, cut) {
   const p = app.pat;
   if (whole) app.clipPattern = app.song.patAreas.map(([b, z]) => app.song.data.slice(b + p * z, b + (p + 1) * z));
-  else { app.clipTrack = Array.from({ length: ROWS }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) })); app.clipTrack.chip = chipOf(app.ch); }
+  else { app.clipTrack = Array.from({ length: app.song.patlen }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) })); app.clipTrack.chip = chipOf(app.ch); }
   if (cut) {
     edit(() => {
       if (whole) app.song.clearPattern(p);
-      else for (let r = 0; r < ROWS; r++) { app.song.setCell(p, r, app.ch, EMPTY); app.song.setFx2(p, r, app.ch, null, 0); }
+      else for (let r = 0; r < app.song.patlen; r++) { app.song.setCell(p, r, app.ch, EMPTY); app.song.setFx2(p, r, app.ch, null, 0); }
     });
   }
   showStatus(`${whole ? 'Pattern' : 'Track'} ${cut ? 'cut' : 'copied'}`);
@@ -272,7 +278,7 @@ function paste(whole) {
   if (whole ? !app.clipPattern : !app.clipTrack) { showStatus('Nothing copied yet'); return; }
   edit(() => {
     if (whole) app.song.patAreas.forEach(([b, z], k) => { if (app.clipPattern[k]?.length === z) app.song.data.set(app.clipPattern[k], b + p * z); });
-    else app.clipTrack.forEach((c, r) => { app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
+    else app.clipTrack.forEach((c, r) => { if (r >= app.song.patlen) return; app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
   });
   // a pattern with notes on the MSX's SCC voices: they are shown and played
   if (whole && feature('scc') && !app.scc && app.song.usesScc?.()) { setScc(true); showStatus('Pasted; the pattern has SCC notes, so voices D–H are on'); return; }
@@ -283,7 +289,7 @@ function paste(whole) {
 function transpose(semis) {
   const p = app.pat, ch = app.ch;
   edit(() => {
-    for (let r = 0; r < ROWS; r++) {
+    for (let r = 0; r < app.song.patlen; r++) {
       const c = app.song.getCell(p, r, ch);
       if (c.note && c.note < NOTE_OFF) { c.note = clamp(c.note + semis, 1, 96); app.song.setCell(p, r, ch, c); }
     }

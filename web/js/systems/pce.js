@@ -61,6 +61,6 @@ export const PCE = {
   makeVgm: (data, opts) => makePceVgm(data, opts),
   rackNote: 'Each channel plays one instrument on one of the HuC6280\'s six voices (A–F; E and F can also play noise). Channels on the same voice share it: one note at a time.',
   savedNote: '',
-  mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files; the .PTK file is not changed.',
+  mixerNote: 'Volume and panning apply in the browser, to MP3/WAV exports and to VGM files (as each voice\'s balance, in the chip\'s 3 dB steps); the .PTK file is not changed.',
   features: { waves: true },
 };

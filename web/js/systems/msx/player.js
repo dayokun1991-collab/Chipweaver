@@ -45,7 +45,7 @@ export class MsxPlayer extends Synth {
     const e = this.engine;
     switch (m.type) {
       // a note of an instrument (ins: its id; the engine takes its number 1-15 in the high nibble)
-      case 'jam': e.jam(m.ch, m.note, (m.ins & 15) << 4, 0, 0, m.cut); break;
+      case 'jam': e.jam(m.ch, m.note, (m.ins & 15) << 4, 0, 0, m.cut, m.byte ?? null); break;
       case 'jamdata': { // preview an instrument that is not in the song: it uses the spare slot 0
         e.data.set(m.bytes, S_INSTR);
         e.previewSmp = m.sample ? 1 : 0;      // its own sample drum: in the spare sample slot 0

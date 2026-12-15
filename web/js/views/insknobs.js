@@ -2,7 +2,7 @@
 // editor, shown as turning knobs and step sliders.
 import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, INSSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
-import { app, $, hex, edit, emit, songChanged, pushUndo, insColor, jam } from '../core.js';
+import { app, $, hex, edit, emit, songChanged, pushUndo, insColor, jam, previewVoice, previewNote, keepFocus } from '../core.js';
 
 const ib = (k) => app.song.insByte(app.ins, k);
 const setIb = (k, v) => app.song.setInsByte(app.ins, k, v);
@@ -101,13 +101,13 @@ function sliderHTML(L, k, len) {
 
 function renderLane() {
   const L = LANES[lane], len = ib(I_LEN), loop = ib(I_LOOP);
-  $('kn-lanes').innerHTML = LANES.map((x, i) => `<button role="radio" data-lane="${i}" aria-checked="${i === lane}">${x.label}</button>`).join('');
+  keepFocus($('kn-lanes'), () => { $('kn-lanes').innerHTML = LANES.map((x, i) => `<button role="radio" data-lane="${i}" aria-checked="${i === lane}">${x.label}</button>`).join(''); });
   $('kn-lane-hint').textContent = L.hint;
   let h = '<span></span>';
   for (let k = 0; k < STEPS; k++) h += `<span class="hd${k === loop && loop < len ? ' loop' : ''}${k >= len ? ' off' : ''}" data-hd="${k}">${hex(k, 1)}</span>`;
   h += `<span class="ks-scale"><b>${L.max}</b><b>${L.signed ? 0 : ''}</b><b>${L.min}</b></span>`;
   for (let k = 0; k < STEPS; k++) h += sliderHTML(L, k, len);
-  $('kn-lane').innerHTML = h;
+  keepFocus($('kn-lane'), () => { $('kn-lane').innerHTML = h; });
   let f = '';
   for (const F of FLAGS) {
     f += `<span class="lab">${F.label}</span>`;
@@ -116,7 +116,7 @@ function renderLane() {
       f += `<button class="led${k >= len ? ' off' : ''}" data-step="${k}" data-bit="${F.bit}" aria-pressed="${on}" aria-label="${F.title}, step ${k}" title="${F.title}, step ${hex(k, 1)}"></button>`;
     }
   }
-  $('kn-leds').innerHTML = f;
+  keepFocus($('kn-leds'), () => { $('kn-leds').innerHTML = f; });
 }
 
 export function renderKnobs() {
@@ -138,7 +138,7 @@ function change(fn) {
   renderKnobs();
   emit('onInsChanged');
 }
-const preview = () => jam((app.octave - 1) * 12 + 1, 0, 24);
+const preview = () => jam(previewNote(), previewVoice(), 24);
 
 const box = $('ins-knobs');
 

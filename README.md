@@ -457,7 +457,12 @@ instrument is named after what it does on the chip (DTY, NOI, SND, WAV).
   for an instrument, at a rate that follows the note); the VGM file holds
   them in its DPCM memory.
 * **Game Boy**: voice C has its own instruments (W1–WF) that pick one of the
-  song's 32 waveforms, drawn in the waveform editor (16 levels).
+  song's 32 waveforms, drawn in the waveform editor (16 levels). On the Game
+  Boy a new volume needs its voice started again, and that starts the noise
+  over: a noise drum that fades step by step repeats the same burst each
+  frame (a buzz). Short noise drums, or a few volume steps, sound cleaner.
+* **Master System**: with the noise "following voice C" (D's noise kind 3 or
+  7), C's period is the noise's pitch, so voice C is silent meanwhile.
 * **FM** (MSX-MUSIC, Mega Drive, Sound Blaster): an FM instrument's steps pick
   one of the song's 32 FM sounds (the SND row), edited under the steps:
   algorithm, feedback and each operator's multiple, level, envelope rates,
@@ -550,9 +555,14 @@ xvfb-run -a npm test        # drives the app with Playwright (needs the "playwri
                             # MSXDESK_EXE=dist-test/linux-unpacked/msxtrack-studio for the test build
 ```
 
-On Linux, the AppImage's menu entry (`msxtrack-studio.desktop`) registers
-`.mtk` files (`application/x-msxtrack`) and runs with Chromium's sandbox;
-it falls back to `--no-sandbox` only when the system has no unprivileged
+On Linux, the AppImage's menu entry (`msxtrack-studio.desktop`) lists the
+song types of every system (`application/x-msxtrack`, `application/x-msxtrack-pce`
+and so on) and MIDI files, and runs with Chromium's sandbox. Linux names a
+file's type by its own list, which does not know the song types: install
+`msxtrack-studio.xml`, which comes with the program, once with
+`xdg-mime install --novendor msxtrack-studio.xml` so that a file manager
+opens `.ptk`, `.ntk`, … files in it. The AppImage
+falls back to `--no-sandbox` only when the system has no unprivileged
 user namespaces. The unpacked program (a Steam depot, a zip) should be
 started with `msxtrack-studio.sh` next to it, which does the same check: a
 Steam depot cannot ship the SUID-root `chrome-sandbox` that Chromium needs

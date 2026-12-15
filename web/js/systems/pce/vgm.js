@@ -8,6 +8,15 @@ import { SCCWBASE, WAVESZ } from '../../mtk.js';
 import { PCE_CLOCK } from './huc6280.js';
 
 // a frame: per voice [period, control (on | volume), noise], and its waveform (5-bit)
+// (the same waveform is one shared array: a long song keeps one per waveform,
+// not one per voice and frame)
+const WAVES = new Map();
+function waveOf(bytes) {
+  const key = bytes.join();
+  let w = WAVES.get(key);
+  if (!w) { w = Array.from(bytes, (b) => (((b << 24) >> 24) + 128) >> 3); WAVES.set(key, w); }
+  return w;
+}
 function snap(e) {
   return e.voices().map((o) => {
     const a = SCCWBASE + o.wave * WAVESZ;
@@ -15,7 +24,7 @@ function snap(e) {
       per: o.per & 4095,                         // (0: 4096, as on the chip)
       ctl: o.vol ? 0x80 | (o.vol * 2 + 1) : 0,
       noise: o.noise ? 0x80 | (o.nf & 31) : 0,
-      wave: o.noise ? null : Array.from(e.data.subarray(a, a + WAVESZ), (b) => (((b << 24) >> 24) + 128) >> 3),
+      wave: o.noise ? null : waveOf(e.data.subarray(a, a + WAVESZ)),
     };
   });
 }
@@ -31,6 +40,7 @@ export function balance(gain = 1, pan = 0) {
 
 export function makePceVgm(songData, { title = '', date = '', mixer = null } = {}) {
   const engine = new PceEngine(songData.slice());
+  WAVES.clear();
   const { frames, loopStart } = playFrames(songData, { engine, snap });
   const perFrame = VGM_RATE / PCE_HZ;
   const cmd = [];

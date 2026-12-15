@@ -132,8 +132,8 @@ class FmCore {
         const c = chs[k];
         const x = this.extra(k);
         let y;
-        if (x !== null) y = x;
-        else {
+        // (the voice's own envelopes and phases go on under the DAC, as on the chip)
+        if (x !== null) { y = x; if (c.op.some((o) => o.st)) this.voice(c, amDb, vib); } else {
           if (!c.op.some((o) => o.st)) { this.mix.add(outL, outR, s, k, 0); continue; }
           y = this.voice(c, amDb, vib);
         }

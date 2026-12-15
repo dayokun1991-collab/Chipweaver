@@ -162,7 +162,8 @@ function songArgs(argv, cwd) {
   const out = [], bad = [];
   // (run from the repository, the program's folder is one of them: folders are skipped)
   for (const a of argv.slice(1)) {
-    if (!a || a.startsWith('-')) continue;
+    // (a switch: but a song file whose name starts with '-' still opens)
+    if (!a || (a.startsWith('-') && !(SONG_EXT.test(a) && fs.existsSync(path.resolve(cwd || process.cwd(), a))))) continue;
     let p = a;
     if (/^file:/i.test(a)) {
       try { p = fileURLToPath(a); } catch { bad.push(`${a} is not a file on this computer`); continue; }
@@ -448,7 +449,7 @@ function about() {
   popupOpens();
   dialog.showMessageBox(win, {
     type: 'info', title: 'About MSXTRACK Studio', message: `MSXTRACK Studio ${app.getVersion()}`,
-    detail: 'A chiptune music tracker: the MSX (AY-3-8910 PSG and Konami SCC) and the PC Engine (HuC6280).\n\n'
+    detail: 'A chiptune music tracker for 11 systems: MSX (PSG and Konami SCC), MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST.\n\n'
       + `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}.\n`
       + 'MP3 export: lamejs 1.2.1, under the GNU LGPL.\n'
       + 'The licenses are in the "licenses" folder of the program.',
@@ -877,6 +878,8 @@ async function saved(p, buf, ctl) {
 const setCurrent = (p) => {
   state.current = p ? { path: p } : null;
   if (p) {
+    // (the system's recent files: the Dock menu, the jump list)
+    if (process.platform !== 'linux') { try { app.addRecentDocument(p); } catch { /* not there */ } }
     delete state.files[p];                 // (the newest last)
     state.files[p] = { mtimeMs: known.get(p)?.mtimeMs ?? mtime(p), hash: known.get(p)?.hash || null };
     const all = Object.keys(state.files);
@@ -972,10 +975,13 @@ handle('write-file', async (p, data) => {
   if (data.length > MAX_SONG) throw tooBig();
   // (only a song file: Open lets the user pick MIDI and other files too,
   // and the page has no business overwriting those)
-  if (typeof p !== 'string' || !allowed.has(p) || !SONG_FILE.test(p)) {
+  // (also a song of another kind than the file's: a ZX song is not written
+  // into an MSX .mtk, the Save dialog offers it with its own extension)
+  const kind = dataKind(data);
+  if (typeof p !== 'string' || !allowed.has(p) || !SONG_FILE.test(p) || songKind(p) !== kind) {
     const ok = typeof p === 'string' && path.isAbsolute(p) && SONG_FILE.test(p);
-    const kind = ok ? songKind(p) : dataKind(data);
-    p = await saveDialog(ok ? path.basename(p) : `song.${kind}`, kind, ok ? path.dirname(p) : null);
+    const name = ok ? `${path.basename(p).replace(SONG_FILE, '') || 'song'}.${kind}` : `song.${kind}`;
+    p = await saveDialog(name, kind, ok ? path.dirname(p) : null);
     if (!p) return null;
     allowed.add(p);
   } else if (!await changedOnDisk(p)) {

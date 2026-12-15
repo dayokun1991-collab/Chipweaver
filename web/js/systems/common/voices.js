@@ -17,8 +17,14 @@ import {
   FX2BASE, SCCPBASE, SCCPSIZE, SCCROW, MAXPAT, ROWS, SMPBASE, STEPS, STEPSZ, I_STEPS, ROWSZ, PATBASE, PATSIZE, SCCWBASE,
 } from '../../mtk.js';
 import { Engine, newChannel } from '../../engine.js';
+import { notetab } from '../../tables.js';
 
 export const PSG_HZ = 3579545 / 32;            // the engine's periods: frequency = PSG_HZ / period
+// a period as a fraction: a note's own (whole) period is the note in tune, so a
+// chip with finer periods than the PSG rounds once, from the note itself
+const NOTE_OF = new Map();
+for (let m = notetab.length - 1; m >= 1; m--) if (notetab[m]) NOTE_OF.set(notetab[m], m);
+export const exactPer = (per) => (NOTE_OF.has(per) ? PSG_HZ / (440 * 2 ** ((NOTE_OF.get(per) - 46) / 12)) : per);
 export const periodHz = (per) => PSG_HZ / Math.max(1, per);
 const MSX_MAGIC = 'MSXTRK';
 
@@ -81,7 +87,7 @@ export function songClass({ magic, kind, voices, banks, fx2 = false, accept = []
     static isFile(b) { return b.length >= 6 && String.fromCharCode(...b.subarray(0, 6)) === magic; }
     static fromFile(bytes) {
       const b = new Uint8Array(bytes), head = b.length >= 6 ? String.fromCharCode(...b.subarray(0, 6)) : '';
-      if (head !== magic && !accept.includes(head)) throw new Error(`Not a ${kind} file`);
+      if (head !== magic && !accept.includes(head)) throw new Error(`Not ${/^(A|E|I|O|U|MSX|NES)/.test(kind) ? 'an' : 'a'} ${kind} file`);
       const m = b.slice();
       for (let i = 0; i < 6; i++) m[i] = MSX_MAGIC.charCodeAt(i);
       let s;

@@ -2,6 +2,7 @@
 // note at a time: a note lasts until the next note or a note-off, so the
 // editor writes note-offs to give notes their length.
 import { noteName, NOTE_OFF, clamp } from '../mtk.js';
+import { noteFromCode } from './tracker.js';
 import {
   app, $, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, selectIns, keyOf } from '../core.js';
 
@@ -45,6 +46,12 @@ function lift(p, v, n) {
   if (end < s.patlen) {
     const e = s.getCell(p, end, v);
     if (e.note === NOTE_OFF && !e.ins && e.vol == null && e.fx == null && e.fx2 == null) s.setCell(p, end, v, EMPTY);
+  } else if (n.row < s.patlen - 1) {
+    // the C (cut) place() put on the last row goes with the note
+    const r = s.patlen - 1, g = s.groove, fpr = g.length ? Math.min(...g) : s.speed, cut = Math.max(0, fpr - 1);
+    const c = s.getCell(p, r, v), f2 = s.getFx2(p, r, v);
+    if (c.fx === 12 && c.param === cut) s.setCell(p, r, v, { ...c, fx: null, param: 0 });
+    else if (f2.fx === 12 && f2.param === cut) s.setCell(p, r, v, { ...c, fx2: null, param2: 0 });
   }
   s.setCell(p, n.row, v, prevEventIsNote(p, v, n.row) ? { ...EMPTY, note: NOTE_OFF } : EMPTY);
   return cell;
@@ -244,7 +251,8 @@ function rewrite(list, f) {
   const rows = [];
   let dropped = 0;
   const noteAtRow = (r) => { const x = s.getCell(p, r, v).note; return x && x < NOTE_OFF; };
-  items.filter((it) => it.t).sort((x, y) => x.t.row - y.t.row).forEach(({ cell, t }) => {
+  // (on a tie, the note that does not move wins: quantizing keeps a note already on the grid)
+  items.filter((it) => it.t).sort((x, y) => x.t.row - y.t.row || (x.n.row !== x.t.row) - (y.n.row !== y.t.row)).forEach(({ cell, t }) => {
     // a row taken by a note that stays is not overwritten
     if (t.row < 0 || t.row >= s.patlen || rows.includes(t.row) || noteAtRow(t.row)) { dropped++; return; }
     // and a note that stays after it is not covered: this one ends there
@@ -463,9 +471,26 @@ gridCv.addEventListener('contextmenu', (e) => {
   change(() => { lift(app.pat, app.rollVoice, n); });
 });
 
+// with the keyboard: a piano key picks the pitch (and plays it), Enter puts that
+// note right after the selected one (or on the first row); the arrows then move it
+let keyNote = 0;
+function enterNote() {
+  const p = app.pat, v = app.rollVoice, s = app.song, list = selected();
+  const at = list.length ? list[list.length - 1].row + list[list.length - 1].len : 0;
+  if (at >= s.patlen) { showStatus('No room after the selection: the pattern ends there'); return; }
+  const note = keyNote || (app.octave - 1) * 12 + 1;
+  const len = Math.min(lastLen, room(p, v, at));
+  change(() => { place(p, v, at, len, { note, ins: insForVoice(app.ins, v), vol: null, fx: null, param: 0 }); });
+  select([at]);
+  draw();
+  showStatus(`${noteName(note)} on row ${at + 1} (arrows move it, Enter adds the next)`);
+}
+
 gridCv.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey, k = keyOf(e);
   const done = () => { e.preventDefault(); e.stopPropagation(); };
+  if (!mod && !e.altKey) { const n = noteFromCode(e.code); if (n) keyNote = n; }   // (it still plays, as anywhere)
+  if (!mod && (k === 'Enter' || k === 'Insert') && !e.repeat) { done(); enterNote(); return; }
   if (k === 'Delete' || k === 'Backspace') { done(); deleteSel(); return; }
   if (mod && (k === 'a' || k === 'A')) { done(); select(voiceNotes(app.pat, app.rollVoice).map((n) => n.row)); draw(); return; }
   if (mod && (k === 'c' || k === 'C')) { done(); copySel(false); return; }
@@ -475,6 +500,7 @@ gridCv.addEventListener('keydown', (e) => {
     done();
     if (!sel.size) return;
     copySel(false);
+    if (clip.from + clip.span >= app.song.patlen) { showStatus('No room after the selection: the pattern ends there'); return; }
     paste(clip.from + clip.span);
     return;
   }

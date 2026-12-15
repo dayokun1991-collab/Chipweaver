@@ -82,7 +82,10 @@ async function fuses(bin, label = '') {
     check(`${img}: has a desktop entry`, !!desk, `extract exit ${e.status}`);
     check(`${img}: the desktop entry starts it sandboxed and opens songs`, /^Exec=AppRun %U$/m.test(entry) && !/no-sandbox/.test(entry),
       (entry.match(/^Exec=.*$/m) || [''])[0]);
-    check(`${img}: the desktop entry is for songs and MIDI files`, /^MimeType=.*application\/x-msxtrack/m.test(entry) && /audio\/midi/.test(entry));
+    const mimes = require('./package.json').build.fileAssociations.map((f) => f.mimeType);
+    const listed = ((entry.match(/^MimeType=(.*)$/m) || [])[1] || '').split(';');
+    const missing = [...mimes, 'audio/midi'].filter((m) => !listed.includes(m));
+    check(`${img}: the desktop entry is for the songs of every system and MIDI files`, !missing.length, missing.join(', '));
     // the program inside is this one, file for file (its fuses too)
     const dir = path.dirname(exe);
     const differ = fs.existsSync(root) ? files(dir).filter((r) => {

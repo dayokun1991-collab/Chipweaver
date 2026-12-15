@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MSXTRACK Studio</title>
-<meta name="description" content="Make MSX chiptune music and sound effects in your browser with a playlist, channel rack, piano roll and mixer. Exact MSX sound, .MTK files for real MSX machines, MP3 export.">
+<meta name="description" content="Make chiptune music and sound effects in your browser for 11 systems (MSX, NES, Game Boy, PC Engine, Master System, Mega Drive and more) with a playlist, channel rack, piano roll and mixer. VGM, WAV and MP3 export.">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -33,8 +33,8 @@
       <button id="pat-prev" aria-label="Previous pattern">◂</button>
       <select id="pat-sel" aria-label="Pattern"></select>
       <button id="pat-next" aria-label="Next pattern">▸</button>
-      <button id="pat-new" title="New empty pattern">+</button>
-      <button id="pat-clone" title="Make a copy of this pattern to change">⧉</button>
+      <button id="pat-new" title="New empty pattern" aria-label="New empty pattern">+</button>
+      <button id="pat-clone" title="Make a copy of this pattern to change" aria-label="Copy this pattern">⧉</button>
     </div>
   </nav>
 
@@ -100,8 +100,8 @@
         <summary>Example songs</summary>
         <div class="songs-list">
           <button data-song="" title="The demo song of this system">Demo tune</button>
-          <button data-song="neon_run.mtk" data-feature="msxsongs" title="An MSX song (PSG and SCC)">Neon Run</button>
-          <button data-song="pixel_sunrise.mtk" data-feature="msxsongs" title="An MSX song (PSG and SCC)">Pixel Sunrise</button>
+          <button data-song="neon_run.mtk" data-feature="msxsongs" title="An MSX song">Neon Run</button>
+          <button data-song="pixel_sunrise.mtk" data-feature="msxsongs" title="An MSX song">Pixel Sunrise</button>
         </div>
       </details>
     </div>
@@ -122,10 +122,12 @@
 
     <!-- editors -->
     <section class="win editor" aria-label="Editor">
-      <div class="wtitle tabs" role="tablist">
+      <div class="wtitle tabs">
+        <div class="tablist" role="tablist" aria-label="Editor">
         <button role="tab" id="tab-rack" data-view="rack" aria-selected="true">Channel rack</button>
         <button role="tab" id="tab-roll" data-view="roll" aria-selected="false">Piano roll</button>
         <button role="tab" id="tab-tracker" data-view="tracker" aria-selected="false">Tracker</button>
+        </div>
         <span class="whint" id="ed-title"></span>
         <button id="btn-follow" class="toggle on" aria-pressed="true" title="Follow the song while it plays">Follow</button>
       </div>
@@ -166,7 +168,7 @@
         </div>
         <div class="pr-scroll" id="pr-scroll">
           <canvas id="pr-keys" class="pr-keys"></canvas>
-          <canvas id="pr-grid" class="pr-grid" tabindex="0" aria-label="Piano roll"></canvas>
+          <canvas id="pr-grid" class="pr-grid" tabindex="0" aria-label="Piano roll: press a piano key, then Enter to add that note; arrows move the selected notes"></canvas>
         </div>
         <div class="pr-vel-wrap"><span class="pr-vel-lab">VOL</span><div class="pr-vel-scroll" id="pr-vel-scroll"><canvas id="pr-vel"></canvas></div></div>
       </div>
@@ -179,7 +181,8 @@
         </div>
         <div class="trk-scroll" id="trk-scroll">
           <div class="chan-head" id="chan-head"></div>
-          <div class="grid" id="grid" tabindex="0" role="grid" aria-label="Tracker: type notes with the computer keyboard"></div>
+          <div class="grid" id="grid" tabindex="0" role="application" aria-roledescription="tracker" aria-label="Tracker: type notes with the computer keyboard, arrow keys move" aria-describedby="trk-say"></div>
+          <div class="sr" id="trk-say" aria-live="polite"></div>
         </div>
         <div class="hint" id="hint" aria-live="polite"></div>
         <div class="piano" id="piano" aria-label="Piano"></div>
@@ -217,7 +220,7 @@
         <div class="fields">
           <label class="field" title="The WAV row picks a waveform for each step">Waveform <select id="wave-num"></select></label>
           <label class="field">Shape <select id="wave-preset"><option value="">Load a shape…</option></select></label>
-          <button id="wave-hear" class="play" title="Hear this instrument">▶</button>
+          <button id="wave-hear" class="play" title="Hear this instrument" aria-label="Hear this instrument">▶</button>
         </div>
         <canvas id="wave-canvas" width="512" height="128" tabindex="0" role="slider" aria-valuemin="-128" aria-valuemax="127" title="Draw the waveform: 32 steps, -128 to 127. Keys: ← → choose a step, ↑ ↓ change it (Shift: by 16), Home/End: top/bottom" aria-label="Waveform editor"></canvas>
         <p class="note" id="wave-note">Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G's waveform (one chip limit).</p>
@@ -229,7 +232,7 @@
           <label class="field fm-rom" title="The YM2413's built-in sounds; 0: this sound's own settings (the chip has one of its own at a time)">Built-in <select id="fm-rom"></select></label>
           <label class="field">Algorithm <select id="fm-alg"></select></label>
           <label class="field" title="How much operator 1 modulates itself (0-7)">Feedback <input id="fm-fb" type="number" min="0" max="7"></label>
-          <button id="fm-hear" class="play" title="Hear this instrument">▶</button>
+          <button id="fm-hear" class="play" title="Hear this instrument" aria-label="Hear this instrument">▶</button>
         </div>
         <p class="note" id="fm-alg-note"></p>
         <table class="fm-ops" id="fm-ops"></table>
@@ -285,9 +288,9 @@
 </section>
 
 
-<dialog id="dlg-export">
+<dialog id="dlg-export" aria-labelledby="dlg-export-title">
   <form method="dialog">
-    <h2>Export</h2>
+    <h2 id="dlg-export-title">Export</h2>
     <fieldset class="fmts">
       <legend>Format</legend>
       <label><input type="radio" name="fmt" value="mp3" checked> MP3</label>
@@ -324,11 +327,12 @@
   <div class="sfx-code"><code id="sfx-code">ld a,1 : ld b,49 : ld c,2 : call mtk_sfx</code><button id="sfx-copy" title="Copy the replayer call for the last effect">Copy</button></div>
 </section>
 
-<dialog id="dlg-midi">
+<dialog id="dlg-midi" aria-labelledby="dlg-midi-title">
   <form method="dialog">
-    <h2>Import MIDI</h2>
-    <p class="note">An MSX has three voices (A–C) that play one note at a time, and a Konami SCC cartridge adds five
-      more (D–H, which play the SCC sound with the chosen number). Choose where each track goes: tracks on the
+    <h2 id="dlg-midi-title">Import MIDI</h2>
+    <p class="note">The import is an MSX song (the ZX Spectrum, Amstrad CPC and Atari ST keep their own system):
+      voices A–C are the sound chip's three voices, which play one note at a time, and on an MSX a Konami SCC
+      cartridge adds five more (D–H). Other systems switch to MSX. Choose where each track goes: tracks on the
       same voice are merged (the highest note wins), and General MIDI drums become kick, snare and hi-hat.
       Tempo: <b id="mi-bpm"></b>.</p>
     <table class="mi-groups" id="mi-groups"></table>
@@ -344,9 +348,9 @@
   </form>
 </dialog>
 
-<dialog id="dlg-help">
+<dialog id="dlg-help" aria-labelledby="dlg-help-title">
   <form method="dialog">
-    <h2>Keys</h2>
+    <h2 id="dlg-help-title">Keys</h2>
     <div class="help-cols">
       <table>
         <tr><th>Space</th><td>play / stop (pattern or song mode)</td></tr>
@@ -359,6 +363,7 @@
         <tr><th>click / drag</th><td>draw a note / set its length</td></tr>
         <tr><th>drag a note · its end</th><td>move · resize</td></tr>
         <tr><th>right-click · Delete</th><td>delete the note (selected)</td></tr>
+        <tr><th>piano key, then Enter</th><td>add that note after the selected one (arrows move it)</td></tr>
         <tr><th colspan="2">Tracker</th></tr>
         <tr><th>1 · 0-9 A-F</th><td>note off · instrument, volume, effect</td></tr>
         <tr><th>- = · `</th><td>edit step · record on/off</td></tr>
@@ -368,7 +373,7 @@
       </table>
       <table id="help-fx"></table>
     </div>
-    <p class="note">Songs are saved as .MTK files, the same format as the MSXTRACK cartridge, so they load on a real MSX and in the game replayer. Voices A–C are the MSX sound chip's 3 channels; with a Konami SCC cartridge, voices D–H are its 5 channels (D–G each have a waveform, H shares G's). Your current song is also kept in this browser.</p>
+    <p class="note">Songs are saved in the system's own file type (on an MSX, .MTK files, the same format as the MSXTRACK cartridge, so they load on a real MSX and in the game replayer). The voices are the chosen system's sound chip channels: on an MSX, A–C are the PSG and, with a Konami SCC cartridge, D–H are its 5 channels (D–G each have a waveform, H shares G's). Your current song is also kept in this browser.</p>
     <div class="btnrow"><button value="close" class="accent">Close</button></div>
   </form>
 </dialog>

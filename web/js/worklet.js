@@ -45,9 +45,20 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const out = outputs[0];
     const left = out[0], right = out[1] || null;
+    left.fill(0); right?.fill(0);               // (some players add into the buffer)
     this.player.process(left, left.length, right);
-    for (let i = 0; i < left.length; i++) left[i] *= this.volume;
-    if (right) for (let i = 0; i < right.length; i++) right[i] *= this.volume;
+    // the volume, and a limiter: loud chords are turned down for a moment
+    // instead of clipping (the exports scale the whole file instead)
+    const v = this.volume;
+    let env = this.env || 0;
+    for (let i = 0; i < left.length; i++) {
+      const a = Math.max(Math.abs(left[i]), right ? Math.abs(right[i]) : 0) * v;
+      env = a > env ? a : env * 0.9997;
+      const g = env > 0.97 ? (0.97 / env) * v : v;
+      left[i] *= g;
+      if (right) right[i] *= g;
+    }
+    this.env = env;
     return true;
   }
 }

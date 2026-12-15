@@ -5,7 +5,7 @@
 // which plays an instrument's sample drum (its note picks one of 16 speeds).
 // Songs are .NTK files.
 import { makeSystem } from './common/system.js';
-import { songClass, engineClass, putInstruments } from './common/voices.js';
+import { songClass, engineClass, putInstruments, exactPer } from './common/voices.js';
 import { VPlayer, makeDriverVgm } from './common/driver.js';
 import { psgStarters, psgRack } from './common/starters.js';
 import { NesApu, NES_CLOCK, NES_PAL_CLOCK, dmcRates } from './chips/nesapu.js';
@@ -27,11 +27,14 @@ export function dpcmSamples(d, clock = NES_CLOCK) {
     const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8);
     if (!L) continue;
     const lv = (i) => levelToAudio((d[SMPDATA + k * (SMPMAX / 2) + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15);
-    const n = Math.floor(L * rate / SMP_RATE), bytes = Math.min(4081, Math.ceil(n / 8));
+    // (the chip plays 16n + 1 bytes: the length rounded up, the end padded
+    // with bits that keep the level)
+    const n = Math.floor(L * rate / SMP_RATE), bytes = Math.min(4081, Math.ceil((Math.ceil(n / 8) - 1) / 16) * 16 + 1);
     if (addr + bytes > 0x3ff0) break;            // (16 KB: the rest do not fit)
-    const buf = new Uint8Array(bytes);
+    const buf = new Uint8Array(bytes).fill(0x55);
     let level = 64;
-    for (let i = 0; i < bytes * 8; i++) {
+    for (let i = 0; i < Math.min(bytes * 8, n); i++) {
+      buf[i >> 3] &= ~(1 << (i & 7));
       const t = (i * SMP_RATE) / rate, j = Math.floor(t), f = t - j;
       const x = j + 1 < L ? lv(j) * (1 - f) + lv(j + 1) * f : j < L ? lv(j) : 0;
       const want = 64 + x * 60;
@@ -68,12 +71,13 @@ export class NesDriver {
   frame(vs) {
     const w = [], r = this.r, ratio = this.hz === 50 ? NES_PAL_CLOCK / NES_CLOCK : 1;
     const set = (a, v, force = false) => { if (force || r[a] !== v) { w.push([0xb4, a, v]); r[a] = v; } };
-    if (r[0x01] < 0) { set(0x15, 0x0f); set(0x01, 0x08); set(0x05, 0x08); set(0x17, 0x40); }
+    // (after a reset; a sample drum that plays is not stopped: $4015 keeps it)
+    if (r[0x01] < 0) { if (!this.dmc) set(0x15, 0x0f); set(0x01, 0x08); set(0x05, 0x08); set(0x17, 0x40); }
     const sounds = (v) => !v.mute && v.vol > 0 && (v.tone || v.noise);
     // pulses A, B
     for (let c = 0; c < 2; c++) {
       // (11 bits: a note too low for them plays octaves up)
-      let p = vs[c].per * ratio;
+      let p = exactPer(vs[c].per) * ratio;
       while (p > 2048) p /= 2;
       const v = vs[c], b = c * 4, t = Math.max(8, Math.min(2047, Math.round(p) - 1));
       set(b, ((v.byte & 3) << 6) | 0x30 | (sounds(v) && v.tone ? v.vol : 0));
@@ -84,7 +88,7 @@ export class NesDriver {
     }
     // triangle C: on or off, an octave below a pulse at the same period
     {
-      const v = vs[2], t = Math.max(2, Math.min(2047, Math.round(v.per * ratio / 2) - 1)), on = sounds(v) && v.tone;
+      const v = vs[2], t = Math.max(2, Math.min(2047, Math.round(exactPer(v.per) * ratio / 2) - 1)), on = sounds(v) && v.tone;
       const was = r[0x08] === 0xff;
       set(0x08, on ? 0xff : 0x80);
       set(0x0a, t & 255);
@@ -166,4 +170,5 @@ export const NES = makeSystem({
     header(v) { v.setUint32(0x84, o.hz === 50 ? NES_PAL_CLOCK : NES_CLOCK, true); },
   }),
   features: { samples: true },
+  sampleVoice: 4,                                 // (instrument previews with a sample drum play on E)
 });

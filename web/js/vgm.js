@@ -73,7 +73,7 @@ export function gd3(tags) {
   const sys = tags.system || 'MSX';
   const strs = [tags.title, '', tags.game || '', '', sys, sys, tags.author || '', '', tags.date || '', 'MSXTRACK Studio', tags.notes || ''];
   const parts = [];
-  for (const s of strs) { for (const ch of s) parts.push(ch.charCodeAt(0) & 0xffff); parts.push(0); }
+  for (const s of strs) { for (let i = 0; i < s.length; i++) parts.push(s.charCodeAt(i)); parts.push(0); }   // (UTF-16: a character past FFFF is its two halves)
   const body = new Uint8Array(parts.length * 2);
   parts.forEach((c, i) => { body[i * 2] = c & 255; body[i * 2 + 1] = c >> 8; });
   const out = new Uint8Array(12 + body.length), v = new DataView(out.buffer);

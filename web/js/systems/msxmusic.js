@@ -85,7 +85,7 @@ export const MSXMUSIC = makeSystem({
   exportAbout: fmExport('AY-3-8910 and YM2413', ''),
   makeVgm: (data, o) => makeDriverVgm(data, {
     Engine: MmEngine, Driver: MmDriver, fps: RATES[o.hz] || RATES[60], hz: o.hz === 50 ? 50 : 60, mixer: o.mixer, system: 'MSX-MUSIC', title: o.title, date: o.date,
-    header(v) { v.setUint32(0x10, OPLL_CLOCK, true); v.setUint32(0x74, Math.round(PSG_CLOCK), true); },
+    header(v) { v.setUint32(0x10, OPLL_CLOCK, true); v.setUint32(0x74, Math.round(PSG_CLOCK), true); v.setUint8(0x79, 0x01); },   // (AY flags: legacy output, the spec's default)
   }),
   mixerNote: 'Volume and panning apply in the browser and to MP3/WAV exports, not to VGM files. A real MSX is mono; the song file is not changed.',
 });

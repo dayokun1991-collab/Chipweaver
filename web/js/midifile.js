@@ -21,6 +21,7 @@ export function parseMidi(buf) {
   if (b.length < 14 || str(0, 4) !== 'MThd') throw new Error('Not a MIDI file (.mid)');
   const ntrk = u16(10), div = u16(12);
   if (div & 0x8000) throw new Error('This MIDI file uses SMPTE time, which is not supported');
+  if (!div) throw new Error('The MIDI file is damaged (0 ticks per beat)');
   let o = 8 + u32(4);
   const notes = [], names = [], tempos = [];
   let truncated = false, endTick = 0;
@@ -47,12 +48,16 @@ export function parseMidi(buf) {
       if (st & 0x80) p++; else st = run;
       if (st === 0xff) {
         const type = b[p++], len = vlq();
-        if (type === 0x51 && len === 3) tempos.push({ tick, tempo: (b[p] << 16) | (b[p + 1] << 8) | b[p + 2] });
+        const tp = (b[p] << 16) | (b[p + 1] << 8) | b[p + 2];
+        if (type === 0x51 && len === 3 && tp > 0) tempos.push({ tick, tempo: tp });   // (a tempo of 0 is ignored)
         if (type === 0x03 && !names[t]) names[t] = text(p, len);
         p += len;
         continue;
       }
       if (st === 0xf0 || st === 0xf7) { const n = vlq(); p += n; continue; }   // SysEx: skipped
+      // other system messages (not allowed in a file, but some have them): their
+      // data bytes are skipped, and they do not become the running status
+      if (st > 0xf0) { p += st === 0xf2 ? 2 : st === 0xf1 || st === 0xf3 ? 1 : 0; continue; }
       if (!(st & 0x80)) { p++; continue; }        // data with no status byte before it
       run = st;
       const kind = st & 0xf0, ch = st & 15;
@@ -94,8 +99,10 @@ export function parseMidi(buf) {
 export function defaultVoices(groups) {
   const out = {}, free = [0, 1, 2];
   // tracks MSXTRACK wrote are named after their voice: "A PLUCK", "D BELL"
-  if (groups.length && groups.every((g) => /^[A-H] /.test(g.name))) {
-    for (const g of groups) out[g.key] = 'ABCDEFGH'.indexOf(g.name[0]);
+  // (from a system with more voices, I-L too: those have no MSX voice, so they
+  // are left out at first)
+  if (groups.length && groups.every((g) => /^[A-L] /.test(g.name))) {
+    for (const g of groups) { const v = 'ABCDEFGH'.indexOf(g.name[0]); if (v >= 0) out[g.key] = v; }
     return out;
   }
   const mel = groups.filter((x) => !x.drums).sort((a, c) => c.count - a.count);
@@ -134,6 +141,10 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
   const speedOf = (tempo) => clamp(Math.round((hz * 60) / ((60e6 / tempo) * rowsPerBeat)), 1, 31);
   const tempos = midi.tempos || [{ tick: 0, tempo: midi.tempo }];
   song.speed = speedOf(tempos[0].tempo);
+  // one tempo between two speeds (120 BPM at 60 Hz: 7.5 frames a row): a
+  // groove of the two keeps it exact on average
+  const exact = (hz * 60) / ((60e6 / tempos[0].tempo) * rowsPerBeat), lo = Math.floor(exact), k = Math.round((exact - lo) * 8);
+  if (tempos.length === 1 && lo >= 1 && exact < 31 && k > 0 && k < 8) song.groove = Array.from({ length: 8 }, (_, i) => lo + (Math.floor(((i + 1) * k) / 8) - Math.floor((i * k) / 8)));
   const tpr = midi.ppq / rowsPerBeat;
   // tempo changes become Fxx on voice A
   const speedAt = new Map();
@@ -152,7 +163,7 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
     if (n.ch === 9) {
       if (v >= 3) continue;                    // the noise drums are PSG sounds
       const k = drumKind(n.note);
-      lanes[v].push({ row, end: -1, note: drums[k].note, ins: insFor(drums[k].ins, v), pri: 3 - k, drum: true });
+      lanes[v].push({ row, end: -1, note: drums[k].note, ins: insFor(drums[k].ins, v), pri: 1000 - k, drum: true });   // (a drum wins over a tune on the same row)
     } else {
       const want = fromMidiNote(n.note) + transpose, note = clamp(want, 1, 96);
       if (note !== want) clamped++;
@@ -224,7 +235,7 @@ const PPQ = 96;
 // The song as played once through its playlist, as a type 1 MIDI file with
 // one track per voice and instrument (like the channel rack's lines).
 // (other systems: voices, their names, fps: the frame rate)
-export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, names = 'ABCDEFGH', fps = 0 } = {}) {
+export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, names = 'ABCDEFGH', fps = 0, insLabel = null } = {}) {
   const tpr = PPQ / rowsPerBeat;
   const events = new Map();       // `${voice}:${ins}` -> [{ tick, on, note, vel }]
   const tempos = [];
@@ -297,7 +308,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, name
     return [0x4d, 0x54, 0x72, 0x6b, (out.length >>> 24) & 255, (out.length >> 16) & 255, (out.length >> 8) & 255, out.length & 255, ...out];
   };
   // an instrument's number as the tracker shows it: 1-F, or S1-SF for the SCC bank
-  const hex1 = (i) => `${i >= SCCINS ? 'S' : ''}${(i >= SCCINS ? i - SCCINS : i).toString(16).toUpperCase()}`;
+  const hex1 = (i) => `${i > SCCINS ? 'S' : ''}${(i > SCCINS ? i - SCCINS : i).toString(16).toUpperCase()}`;
   const tracks = [];
   // the tempo track: rows per second = hz / speed
   const t0 = tempos.map(({ tick: tk, speed: sp }) => {
@@ -315,7 +326,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, name
   for (const key of keys) {
     const [v, i] = key.split(':').map(Number);
     if (!own) ch = v < 9 ? v : Math.min(15, v + 1);   // (channel 10 is drums)
-    const nm = `${names[v]} ${song.insName(i) || `INS ${hex1(i)}`}`;
+    const nm = `${names[v]} ${song.insName(i) || `INS ${insLabel ? insLabel(i) : hex1(i)}`}`;
     const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
     for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
     const rank = (e) => (e.bytes[0] === 0xff ? 0 : e.bytes[0] & 0xf0);

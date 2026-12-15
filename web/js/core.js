@@ -1,5 +1,5 @@
 // Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
-import { clamp, MAXPAT, SCCINS } from './mtk.js';
+import { clamp, MAXPAT, SCCINS, I_SHAPE } from './mtk.js';
 import { sccDefaults } from './sccdefaults.js';
 import { DEFAULT_SYSTEM, systemById, SYSTEMS, systemOfFile, SONG_EXTS } from './systems/index.js';
 
@@ -229,11 +229,30 @@ export function play(fromRow = false) {
 export function stop() { audio.cmd({ type: 'stop' }); }
 export function togglePlay() { if (app.playing) stop(); else play(); }
 
-export async function jam(note, voice, cut = 0xff, ins = app.ins) {
+// byte: the FM sound or waveform to play instead of the instrument's own
+export async function jam(note, voice, cut = 0xff, ins = app.ins, byte = null) {
   // while the song plays, a held preview would keep sounding over it: keep it short
   if (app.playing && cut === 0xff) cut = 18;
-  await audio.cmd({ type: 'jam', ch: voice, note, ins, cut });   // (the player knows its instruments)
+  await audio.cmd({ type: 'jam', ch: voice, note, ins, cut, ...(byte != null ? { byte } : {}) });   // (the player knows its instruments)
 }
+// the voice an instrument's preview plays on: its chip's first, or the voice
+// that plays sample drums (NES E, Mega Drive F) when it has one
+export function previewVoice(i = app.ins) {
+  const sv = app.system.sampleVoice, chip = insChip(i);
+  if (sv != null && app.song.insByte(i, I_SHAPE) >> 4 && app.system.chipOf(sv) === chip) return sv;
+  return firstVoiceOf(chip);
+}
+// rebuild a box's controls (fn) and give the focus back to the control in the
+// same place (data-* the same), when one of them had it (an undo, a redraw)
+export function keepFocus(box, fn) {
+  const a = document.activeElement, had = a && box.contains(a) && a !== box;
+  const sel = had ? [...a.attributes].filter((x) => x.name.startsWith('data-')).map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : '';
+  const cls = had ? [...a.classList].slice(0, 1).map((c) => `.${CSS.escape(c)}`).join('') : '';
+  fn();
+  if (had && !box.contains(a) && sel) box.querySelector(`${a.tagName.toLowerCase()}${cls}${sel}`)?.focus();
+}
+// the note previews play: C of the keyboard's octave
+export const previewNote = () => (app.octave - 1) * 12 + 1;
 // preview 96 instrument bytes (a library sound) without putting them in the song
 // (sample: { len, data } packed 4-bit, the sound's own sample drum)
 export async function jamPreset(bytes, note, voice, cut = 0xff, sample = null) {
@@ -328,6 +347,7 @@ export function setSystem(system) {
 // stays as it is until the song is changed (see app.keepAutosave)
 export function loadSong(song, label, rack = null, opts = {}) {
   stop();
+  app.playing = 0;                           // (the player stops: a pattern chosen meanwhile does not restart it)
   app.keepAutosave = !!opts.keep;
   if (opts.system) setSystem(opts.system);
   app.song = song;
@@ -360,6 +380,14 @@ export function updateTitle() {
   const file = fileName(app.filePath);
   const name = file || app.song.name.trim() || 'Untitled';
   document.title = `${app.saved ? '' : '• '}${name} – MSXTRACK Studio`;
+}
+
+// the system a song file opens in: the one it is for, except an MSX song
+// without SCC voices in one of the AY machines, which stays in that machine
+export function systemForFile(b, name = '') {
+  const s = systemOfFile(b, name);
+  if (!s || s.id !== 'msx' || app.system === s || !feature('msxsongs')) return s;
+  try { return s.songFromFile(b).extChunks().some((c) => c.id === 'SCCP') ? s : app.system; } catch { return s; }
 }
 
 export async function fetchSong(name, system = app.system) {

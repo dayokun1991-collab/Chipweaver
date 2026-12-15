@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MSXTRACK Studio song files, for shared-mime-info: so a file manager knows
+     a .ptk file is application/x-msxtrack-pce and opens it in the program.
+     Install with: xdg-mime install --novendor msxtrack-studio.xml -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-msxtrack">
+    <comment>MSXTRACK song</comment>
+    <glob pattern="*.mtk"/>
+    <glob pattern="*.MTK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-pce">
+    <comment>PC Engine song</comment>
+    <glob pattern="*.ptk"/>
+    <glob pattern="*.PTK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-msxmusic">
+    <comment>MSX-MUSIC song</comment>
+    <glob pattern="*.fmk"/>
+    <glob pattern="*.FMK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-nes">
+    <comment>NES song</comment>
+    <glob pattern="*.ntk"/>
+    <glob pattern="*.NTK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-gb">
+    <comment>Game Boy song</comment>
+    <glob pattern="*.gtk"/>
+    <glob pattern="*.GTK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-sms">
+    <comment>Master System song</comment>
+    <glob pattern="*.stk"/>
+    <glob pattern="*.STK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-genesis">
+    <comment>Mega Drive song</comment>
+    <glob pattern="*.mdk"/>
+    <glob pattern="*.MDK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-soundblaster">
+    <comment>Sound Blaster song</comment>
+    <glob pattern="*.sbk"/>
+    <glob pattern="*.SBK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-zx">
+    <comment>ZX Spectrum song</comment>
+    <glob pattern="*.ztk"/>
+    <glob pattern="*.ZTK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-cpc">
+    <comment>Amstrad CPC song</comment>
+    <glob pattern="*.ctk"/>
+    <glob pattern="*.CTK"/>
+  </mime-type>
+  <mime-type type="application/x-msxtrack-atarist">
+    <comment>Atari ST song</comment>
+    <glob pattern="*.atk"/>
+    <glob pattern="*.ATK"/>
+  </mime-type>
+</mime-info>

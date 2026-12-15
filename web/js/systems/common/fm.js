@@ -14,8 +14,7 @@
 // The drivers below turn a voice's sound, pitch, volume and notes into the
 // chip's register writes.
 import { SCCWBASE, WAVESZ } from '../../mtk.js';
-import { PSG_HZ } from './voices.js';
-import { notetab } from '../../tables.js';
+import { PSG_HZ, exactPer } from './voices.js';
 
 export const FM_SOUNDS = 32;
 export const OPS = 4, OPSZ = 7;
@@ -54,7 +53,7 @@ export const FM_KINDS = {
   opn: { ops: 4, algs: 8, tl: 127, rate: 31, waves: 1, ks: 3, rom: false, dt: true, sr: 'rate' },
 };
 // the carriers (operators heard) of an algorithm
-export const carriers = (kind, alg) => (FM_KINDS[kind].ops === 2 ? (alg & 1 ? [0, 1] : [1])
+export const carriers = (kind, alg) => (FM_KINDS[kind].ops === 2 ? (Math.min(alg & 1, FM_KINDS[kind].algs - 1) ? [0, 1] : [1])
   : [[3], [3], [3], [3], [1, 3], [1, 2, 3], [1, 2, 3], [0, 1, 2, 3]][alg & 7]);
 
 // the starting sounds: two-operator ones (OPLL, OPL), made four-operator
@@ -81,7 +80,7 @@ export const FM_STARTERS = [
 export function starterSound(st, kind) {
   const k = FM_KINDS[kind];
   if (k.ops === 2) {
-    return packSound({ alg: st.alg, fb: st.fb, rom: k.rom ? st.rom : 0, ops: st.ops.map((o) => ({ ...o, ws: Math.min(o.ws, k.waves - 1) })) });
+    return packSound({ alg: Math.min(st.alg, k.algs - 1), fb: st.fb, rom: k.rom ? st.rom : 0, ops: st.ops.map((o) => ({ ...o, ws: Math.min(o.ws, k.waves - 1) })) });
   }
   // four operators: rates doubled, the pair twice (detuned up and down), 3 dB softer each
   const up = (o, car, dt) => ({ ...o, ar: Math.min(31, o.ar * 2 + 1), dr: o.dr * 2, sr: o.sr * 2, tl: Math.min(127, o.tl + (car ? 4 : 0)), ws: 0, dt });
@@ -112,9 +111,7 @@ function fnumOf(hz, rate, shift, max) {
 }
 // the frequency of a PSG period: a note's own period is the note in tune
 // (the FM chips can play it closer than the PSG's whole periods)
-const NOTE_OF = new Map();
-for (let m = notetab.length - 1; m >= 1; m--) if (notetab[m]) NOTE_OF.set(notetab[m], m);
-const hzOf = (per) => (per > 0 ? (NOTE_OF.has(per) ? 440 * 2 ** ((NOTE_OF.get(per) - 46) / 12) : PSG_HZ / per) : 0);
+const hzOf = (per) => (per > 0 ? PSG_HZ / exactPer(per) : 0);
 // the chip's own panning (bit 0 left, 1 right): only a voice the mixer puts
 // (nearly) hard to one side plays on that side alone
 export const panBits = (p = 0) => (p <= -0.75 ? 1 : p >= 0.75 ? 2 : 3);
@@ -128,11 +125,12 @@ const volTl = (tl, vol, max) => Math.min(max, tl + (15 - Math.min(15, vol)) * 4)
 // A base for a chip's driver: remembers what it wrote (and writes only
 // changes) and the notes of each voice. reset(): what the chip holds is not
 // known (a VGM file's loop point, where the song's end comes back): every
-// register is written again, every voice keyed off, and the voices playing
-// keyed on again.
+// register is written again; a voice playing the same note is keyed on (a
+// chip that has it on already goes on with it: no new attack, as the song
+// plays on), the others keyed off. on[k]: 0 off, 1 on, 2 not known.
 class FmWriter {
   constructor(n) { this.n = n; this.trig = new Int32Array(n).fill(-1); this.vol = new Int16Array(n).fill(15); this.reset(); }
-  reset() { this.r = new Map(); this.trig.fill(-1); this.on = new Uint8Array(this.n).fill(1); }
+  reset() { this.r = new Map(); this.on = new Uint8Array(this.n).fill(2); }
   put(w, cmd, a, d, force = false) {
     const k = cmd * 512 + a;
     if (!force && this.r.get(k) === d) return;
@@ -181,7 +179,7 @@ export class OpllWriter extends FmWriter {
         this.r.set(0x51 * 512 + 0x20 + k, hi | 0x10);
         w.push([0x51, 0x20 + k, hi | 0x10, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
-      } else if (!play) { this.put(w, 0x51, 0x20 + k, hi); this.on[k] = 0; } else this.put(w, 0x51, 0x20 + k, hi | 0x10);
+      } else if (!play) { this.put(w, 0x51, 0x20 + k, hi); this.on[k] = 0; } else { this.put(w, 0x51, 0x20 + k, hi | 0x10); this.on[k] = 1; }
     }
   }
 }
@@ -212,7 +210,7 @@ export class Opl3Writer extends FmWriter {
         this.r.set(cmd * 512 + 0xb0 + n, hi | 0x20);
         w.push([cmd, 0xb0 + n, hi | 0x20, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
-      } else if (!play) { this.put(w, cmd, 0xb0 + n, hi); this.on[k] = 0; } else this.put(w, cmd, 0xb0 + n, hi | 0x20);
+      } else if (!play) { this.put(w, cmd, 0xb0 + n, hi); this.on[k] = 0; } else { this.put(w, cmd, 0xb0 + n, hi | 0x20); this.on[k] = 1; }
     }
   }
 }
@@ -254,6 +252,7 @@ export class Opn2Writer extends FmWriter {
         w.push([0x52, 0x28, 0xf0 | key, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
       } else if (!play) this.off(w, k);
+      else if (this.on[k] === 2) { w.push([0x52, 0x28, 0xf0 | key]); this.on[k] = 1; }   // (not known: on, with no new attack)
     }
   }
 }

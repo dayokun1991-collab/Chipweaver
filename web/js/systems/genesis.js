@@ -47,7 +47,7 @@ export class MdDriver {
     }
     opn.put(w, 0x52, 0x2b, playing ? 0x80 : 0);
     if (playing) {
-      const fps = RATES[this.hz] || RATES[60], n = Math.min(this.len - this.pos, Math.round(SMP_RATE / fps)), g = Math.min(15, v.vol) / 15;
+      const fps = RATES[this.hz] || RATES[60], n = Math.min(this.len - this.pos, Math.round(SMP_RATE / fps)), g = v.vol > 0 ? 10 ** (-(15 - Math.min(15, v.vol)) * 3 / 20) : 0;   // (3 dB a volume step, as the FM voices)
       const base = SMPDATA + this.smp * (SMPMAX / 2);
       for (let i = 0; i < n; i++, this.pos++) {
         const l = (d[base + (this.pos >> 1)] >> (this.pos & 1 ? 0 : 4)) & 15;
@@ -121,4 +121,5 @@ export const GENESIS = makeSystem({
     },
   }),
   features: { samples: true },
+  sampleVoice: DAC,                               // (instrument previews with a sample drum play on F)
 });

@@ -94,7 +94,8 @@ export class SnWriter {
     const follow = noise && (noise.byte & 3) === 3 && noise.vol && (noise.tone || noise.noise);
     tones.forEach((v, c) => {
       let p = v ? per(v) : 1, a = v && v.tone && v.vol ? 15 - v.vol : 15;
-      if (c === 2 && follow) p = per(noise, noise.byte & 4 ? 1 : 16);
+      // (C itself is silent then: its period is the noise's, not its own note)
+      if (c === 2 && follow) { p = per(noise, noise.byte & 4 ? 1 : 16); a = 15; }
       if (p !== this.tone[c]) { w.push([cmd, 0x80 | (c << 5) | (p & 15)], [cmd, (p >> 4) & 0x3f]); this.tone[c] = p; }
       if (a !== this.att[c]) { w.push([cmd, 0x90 | (c << 5) | a]); this.att[c] = a; }
     });

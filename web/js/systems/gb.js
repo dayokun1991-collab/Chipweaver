@@ -4,7 +4,7 @@
 // volume off/25/50/100%) and D noise (the step byte: 0-15, 0 highest; add 16
 // for the short, metallic kind). Songs are .GTK files.
 import { makeSystem } from './common/system.js';
-import { songClass, engineClass, putInstruments, PSG_HZ, SCCINS } from './common/voices.js';
+import { songClass, engineClass, putInstruments, PSG_HZ, SCCINS, exactPer } from './common/voices.js';
 import { VPlayer, makeDriverVgm } from './common/driver.js';
 import { psgStarters } from './common/starters.js';
 import { GbApu, GB_CLOCK } from './chips/gbapu.js';
@@ -37,7 +37,7 @@ export class GbDriver {
     if (r[0x16] < 0) { set(0x16, 0x80); set(0x14, 0x77); set(0x00, 0x00); }
     const sounds = (v) => !v.mute && v.vol > 0 && (v.tone || v.noise);
     // the period register of a voice (a note too low for it plays octaves up)
-    const x = (v, k) => { let n = k * v.per / PSG_HZ; while (n > 2047) n /= 2; return Math.max(0, Math.min(2047, 2048 - Math.round(n))); };
+    const x = (v, k) => { let n = k * exactPer(v.per) / PSG_HZ; while (n > 2047) n /= 2; return Math.max(0, Math.min(2047, 2048 - Math.round(n))); };
     // pulses A, B and noise D: a new volume needs the voice started again
     for (const [c, b] of [[0, 0x01], [1, 0x06], [3, 0x10]]) {
       const v = vs[c], on = sounds(v) && (c === 3 || v.tone);

@@ -79,7 +79,7 @@ export class VPlayer extends MsxPlayer {
   command(m) {
     const e = this.engine;
     switch (m.type) {
-      case 'jam': e.jam(m.ch, m.note, (m.ins & 15) << 4, 0, 0, m.cut); break;
+      case 'jam': e.jam(m.ch, m.note, (m.ins & 15) << 4, 0, 0, m.cut, m.byte ?? null); break;
       case 'jamoff': if (!e.playing) e.voice(m.ch).active = 0; break;
     }
   }

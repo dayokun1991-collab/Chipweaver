@@ -1,7 +1,7 @@
 // The FM sound editor (MSX-MUSIC, Sound Blaster, Mega Drive): under an FM
 // instrument's steps, the sound its SND row picks: algorithm, feedback, and
 // each operator's settings in the chip's own ranges.
-import { app, $, edit, registerView, setVal, jam, jamOff, insChip, firstVoiceOf, showStatus, esc } from '../core.js';
+import { app, $, edit, registerView, setVal, jam, jamOff, insChip, firstVoiceOf, showStatus, esc, previewNote } from '../core.js';
 import { FM_KINDS, FM_STARTERS, FM_SOUNDS, carriers, unpackSound, packSound, soundOffset, starterSound } from '../systems/common/fm.js';
 import { FM_WAVE_NAMES, OPLL_ROM_NAMES } from '../systems/chips/fm.js';
 import { clamp, I_LEN } from '../mtk.js';
@@ -67,10 +67,11 @@ function render() {
   const car = carriers(kindId, s.alg);
   $('fm-alg-note').textContent = k.rom && s.rom
     ? `Plays the YM2413's built-in "${OPLL_ROM_NAMES[s.rom]}": choose 0 to make a sound of your own (the chip plays one of your own at a time).`
+    : car.length === k.ops ? 'Heard: every operator (all of them are carriers).'
     : `Heard: operator ${car.map((c) => c + 1).join(', ')}; the others change their sound.`;
   // the operator table
   const opNames = k.ops === 2 ? ['1 Modulator', '2 Carrier'] : ['1', '2', '3', '4'];
-  let h = `<thead><tr><th></th>${opNames.map((n, o) => `<th scope="col" class="${car.includes(o) ? 'car' : ''}">Op ${n}</th>`).join('')}</tr></thead><tbody>`;
+  let h = `<thead><tr><th scope="col"><span class="sr">Setting</span></th>${opNames.map((n, o) => `<th scope="col" class="${car.includes(o) ? 'car' : ''}">Op ${n}</th>`).join('')}</tr></thead><tbody>`;
   for (const [key, label, title, maxOf] of ROWS) {
     const max = maxOf(k);
     if (max == null) continue;
@@ -115,7 +116,7 @@ $('fm-preset').addEventListener('change', (e) => {
 });
 $('fm-rom').addEventListener('change', (e) => { const s = sound(); s.rom = clamp(+e.target.value, 0, 15); store(s, s.rom ? OPLL_ROM_NAMES[s.rom] : 'its own settings'); });
 $('fm-alg').addEventListener('change', (e) => { const s = sound(); s.alg = clamp(+e.target.value, 0, 7); store(s, `algorithm ${s.alg}`); });
-$('fm-fb').addEventListener('change', (e) => { const s = sound(); s.fb = clamp(+e.target.value || 0, 0, 7); store(s); });
+$('fm-fb').addEventListener('change', (e) => { const s = sound(); s.fb = clamp(Math.round(+e.target.value) || 0, 0, 7); store(s); });
 $('fm-ops').addEventListener('change', (e) => {
   const t = e.target, o = +t.dataset.op, key = t.dataset.k;
   if (!key) return;
@@ -129,7 +130,7 @@ $('fm-ops').addEventListener('change', (e) => {
 $('fm-hear').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const v = firstVoiceOf(insChip(app.ins));
-  jam((app.octave - 1) * 12 + 1, v);
+  jam(previewNote(), v, 0xff, app.ins, app.fmSound);   // the sound shown, not only the one the steps pick
   const up = () => { jamOff(v); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);
 });

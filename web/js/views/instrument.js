@@ -3,7 +3,7 @@ import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_S
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
-  insLabel, esc, sharpCanvas, insChip, insBank, voiceIns, firstVoiceOf, insCss, chipLabel,
+  insLabel, esc, sharpCanvas, insChip, insBank, voiceIns, firstVoiceOf, insCss, chipLabel, previewVoice, previewNote, keepFocus,
 } from '../core.js';
 import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
@@ -190,7 +190,7 @@ $('wave-preset').addEventListener('change', (e) => {
 $('wave-hear').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const v = firstVoiceOf(insChip(app.ins));
-  jam((app.octave - 1) * 12 + 1, v);     // the same pitch as ▶ Test
+  jam(previewNote(), v, 0xff, app.ins, app.wave);   // the waveform shown, at the pitch of ▶ Test
   const up = () => { jamOff(v); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);
 });
@@ -266,7 +266,9 @@ function renderSample() {
   for (let j = 1; j < NSMP; j++) used += (s.sampleLength(j) + 1) >> 1;
   $('smp-info').textContent = !k ? (used ? `samples use ${used} bytes of the song` : '')
     : !s.sampleLength(k) ? 'Empty: pick a drum or a sound file below'
-      : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time: a new one cuts the one playing (in the same row, C wins over B and B over A).${app.system.id === 'msx' ? ' The MSX spends ¾ of its time on a playing sample.' : ''}`;
+      : app.system.sampleVoice != null
+        ? `Plays on voice ${app.system.voiceNames[app.system.sampleVoice]} when this instrument plays there (▶ Test plays it there); samples use ${used} bytes.`
+        : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time: a new one cuts the one playing (in the same row, C wins over B and B over A).${app.system.id === 'msx' ? ' The MSX spends ¾ of its time on a playing sample.' : ''}`;
   drawSample(k);
 }
 
@@ -325,7 +327,7 @@ function renderSteps() {
       h += `<button class="tg${k >= len ? ' off' : ''}" data-step="${k}" data-bit="${f.bit}" aria-pressed="${on}" title="${f.title}, step ${k}">${on ? f.label : '·'}</button>`;
     }
   }
-  $('steps').innerHTML = h;
+  keepFocus($('steps'), () => { $('steps').innerHTML = h; });
   $('steps').style.setProperty('--ins', insColor(i));
   markStep(app.shownStep);
 }
@@ -358,8 +360,10 @@ $('ins-name').addEventListener('blur', () => {
   nameBefore = null;
 });
 // more steps: the new ones start as a copy of the last one (so they sound)
-$('ins-len').addEventListener('change', (e) => insEdit(() => { app.song.setInsLen(app.ins, clamp(+e.target.value, 1, 16)); }));
-$('ins-speed').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(+e.target.value, 1, 63)); }));
+// (a field left empty changes nothing: it shows the value again)
+const typed = (e) => (e.target.value.trim() === '' || Number.isNaN(+e.target.value) ? null : +e.target.value);
+$('ins-len').addEventListener('change', (e) => { const v = typed(e); if (v == null) { render(); return; } insEdit(() => { app.song.setInsLen(app.ins, clamp(v, 1, 16)); }); });
+$('ins-speed').addEventListener('change', (e) => { const v = typed(e); if (v == null) { render(); return; } insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(v, 1, 63)); }); });
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));
 $('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 0xf0) | +e.target.value); }));
 $('ins-smp').addEventListener('change', (e) => insEdit(() => {
@@ -402,8 +406,8 @@ export async function loadSampleFile(buf, name) {
 }
 $('ins-next').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_NEXT, +e.target.value); }));
 $('ins-emode').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_EMODE, +e.target.value); }));
-$('ins-eper').addEventListener('change', (e) => insEdit(() => {
-  const v = clamp(+e.target.value, 0, 65535);
+$('ins-eper').addEventListener('change', (e) => typed(e) == null ? render() : insEdit(() => {
+  const v = clamp(typed(e), 0, 65535);
   app.song.setInsByte(app.ins, I_EPERL, v & 255);
   app.song.setInsByte(app.ins, I_EPERH, v >> 8);
 }));
@@ -509,8 +513,8 @@ steps.addEventListener('pointerdown', (e) => {
 
 $('ins-test').addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  const v = firstVoiceOf(insChip(app.ins));
-  jam((app.octave - 1) * 12 + 1, v);
+  const v = previewVoice();                 // (an instrument with a sample drum: on the voice that plays it)
+  jam(previewNote(), v);
   const up = () => { jamOff(v); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);
 });
@@ -529,6 +533,7 @@ $('ins-paste').onclick = () => {
   // SCC editor does not show them, and E would make the voice silent)
   const scc = isWaveIns(app.ins);
   const notes = [];
+  let dropped = 0;                                         // the flags the pasted steps had that this chip lacks
   edit(() => {
     const o = app.song.insOffset(app.ins);
     app.song.data.set(app.clipIns, o);
@@ -547,12 +552,13 @@ $('ins-paste').onclick = () => {
       }
     }
     const drop = [2, 4].filter((b) => !insFlags(app.ins).includes(b)).reduce((a, b) => a | b, 0);
+    for (let k = 0; k < STEPS; k++) dropped |= app.song.data[o + I_STEPS + k * STEPSZ + 4] & drop;
     if (drop) for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~drop;
     if (scc) {
       app.wave = app.song.stepByte(app.ins, 0, 3) & 31;    // the editor shows the pasted wave
     }
   });
-  if (scc && insFlags(app.ins).length < 4) notes.push(`the ${insFlags(app.ins).includes(2) ? 'envelope flag is' : 'noise and envelope flags are'} left out on the ${chipLabel(insChip(app.ins))}`);
+  if (dropped) notes.push(`the ${dropped === 6 ? 'noise and envelope flags are' : dropped & 4 ? 'envelope flag is' : 'noise flag is'} left out on the ${chipLabel(insChip(app.ins))}`);
   showStatus(notes.length ? `Pasted (${notes.join('; ')})` : 'Pasted');
 };
 

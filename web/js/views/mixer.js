@@ -18,7 +18,7 @@ function build() {
       </div>
       <output class="mx-db"></output>
       <input class="mx-pan" type="range" min="-100" max="100" aria-label="${name} panning" title="Pan (double-click: centre)">
-      <div class="mx-btns"><button class="mx-mute" aria-pressed="false" title="Mute">M</button><button class="mx-solo" aria-pressed="false" title="Solo">S</button></div>
+      <div class="mx-btns"><button class="mx-mute" aria-pressed="false" title="Mute" aria-label="${name} mute">M</button><button class="mx-solo" aria-pressed="false" title="Solo" aria-label="${name} solo">S</button></div>
     </div>`;
   }
   h += `<div class="mx-strip master">

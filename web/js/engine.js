@@ -541,8 +541,11 @@ export class Engine {
   }
 
   // preview one cell on a voice (0-2 PSG, 3-7 SCC; like the tracker's jam_cell)
-  jam(ch, note, iv, fl, par, cut = this.jamCut) {
+  // (byte: the step byte to play instead of the instrument's, as 8xx does: the
+  // FM sound or waveform an editor shows; null: the instrument's own)
+  jam(ch, note, iv, fl, par, cut = this.jamCut, byte = null) {
     const c = this.voice(ch);
+    if (byte != null) c.novr = byte & 31; else if (!this.playing) c.novr = 0xff;
     c.fx = 0xff; c.fx2 = 0xff; c.dly = 0; c.cut = cut & 255;
     if (!(fl & 0x80)) c.vol = 15;
     if ((fl & 15) === 9) fl &= ~0x40;

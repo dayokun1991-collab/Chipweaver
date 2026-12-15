@@ -4,7 +4,7 @@ import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP, I_LEN, I_LOOP, I_SP
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf, insCss,
+  loadSong, fetchSong, systemForFile, previewVoice, previewNote, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf, insCss,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -94,8 +94,8 @@ $('ins-list').addEventListener('pointerdown', (e) => {
   if (!b || e.button !== 0) return;
   const i = +b.dataset.i, x0 = e.clientX, y0 = e.clientY;
   dragged = false;
-  const pv = firstVoiceOf(insChip(i));            // (an SCC instrument plays on voice D)
-  jam((app.octave) * 12 + 1, pv, 0xff, i);   // a short preview, like clicking a sample in FL
+  const pv = previewVoice(i);                     // (an SCC instrument plays on voice D)
+  jam(previewNote(), pv, 0xff, i);   // a short preview, like clicking a sample in FL
   let ghost = null, target = null;
   const mark = (el, cls) => {
     document.querySelectorAll('.drop-line, .drop-add').forEach((x) => x.classList.remove('drop-line', 'drop-add'));
@@ -158,9 +158,15 @@ document.querySelector('.songs-list').addEventListener('click', async (e) => {
   if (!b || !await confirmDiscard()) return;
   // Demo tune: this system's own demo; the others are MSX songs (on another
   // system they switch to the MSX, and the status says so)
-  const own = !b.dataset.song, system = own ? app.system : MSX;
-  const msg = `${b.textContent} loaded${system !== app.system ? ' (an MSX song: the system is now MSX)' : ''}`;
-  try { loadSong(await fetchSong(own ? app.system.demo : b.dataset.song, system), msg, null, { system }); } catch (err) { showStatus(err.message); }
+  // (the same rule as Open: in the AY machines an MSX song without SCC stays)
+  const own = !b.dataset.song;
+  try {
+    if (own) { loadSong(await fetchSong(app.system.demo), `${b.textContent} loaded`); return; }
+    const r = await fetch(new URL(`../../songs/${b.dataset.song}`, import.meta.url));
+    if (!r.ok) throw new Error(`Could not load ${b.dataset.song}`);
+    const bytes = new Uint8Array(await r.arrayBuffer()), system = systemForFile(bytes) || MSX;
+    loadSong(system.songFromFile(bytes), `${b.textContent} loaded${system !== app.system ? ' (an MSX song: the system is now MSX)' : ''}`, null, { system });
+  } catch (err) { showStatus(err.message); }
 });
 
 // a number field: one undo step per real change, and it shows the value kept
@@ -279,7 +285,7 @@ $('lib-list').addEventListener('click', (e) => {
   // play the whole sound: a looping one for about two seconds
   const len = bytes[I_LEN] || 1, spd = bytes[I_SPEED] || 1;
   const cut = bytes[I_LOOP] < len ? 120 : Math.min(254, len * spd + 2);
-  jamPreset(bytes, app.octave * 12 + 1, 0, cut, sample);
+  jamPreset(bytes, previewNote(), 0, cut, sample);
   // mark it in place: rebuilding the list would break a double-click
   document.querySelectorAll('#lib-list .lib-item').forEach((el, k) => {
     el.classList.toggle('sel', k === lib.sel);

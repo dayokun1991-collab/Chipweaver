@@ -6,10 +6,9 @@ import { makeRom, loadTemplate } from './rom.js';
 import { songToMidi } from './midifile.js';
 import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
-import { MSX } from './systems/msx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, SYSTEMS, systemById, systemOfFile, songExtRe, SONG_EXTS, feature, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, voiceCount, insChip, firstVoiceOf, setVal, updateTitle,
+  loadSong, fetchSong, systemForFile, SYSTEMS, systemById, systemOfFile, songExtRe, SONG_EXTS, feature, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, voiceName, voiceCount, insChip, firstVoiceOf, setVal, updateTitle,
   commitField, fileName, songLabel, discardAutosave, keyOf, punctOf,
 } from './core.js';
 import './views/browser.js';
@@ -58,7 +57,7 @@ $('bpm').addEventListener('change', (e) => {
   if (!want) { renderTransport(); return; }
   if (app.song.groove.length) { showStatus('This song has a groove: its ticks per row set the tempo (Browser → Song → Groove)'); renderAll(); return; }
   edit(() => { app.song.speed = clamp(Math.round((hzRate() * 60) / (want * 4)), 1, 31); });
-  showStatus(`${bpm()} BPM (speed ${app.song.speed}: the MSX plays whole frames per row)`);
+  showStatus(`${bpm()} BPM (speed ${app.song.speed}: a row lasts whole frames)`);
 });
 
 function updateLcd() {
@@ -150,6 +149,20 @@ function previewVoice() {
   return ch ? ch.voice : firstVoiceOf(insChip(app.ins));
 }
 setMidiVoice(previewVoice);
+
+// the arrow keys move along a row of tabs or radio buttons (and choose the one reached)
+document.addEventListener('keydown', (e) => {
+  const group = e.target.closest?.('[role="tablist"], [role="radiogroup"]');
+  if (!group || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName !== 'BUTTON') return;
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!d && e.key !== 'Home' && e.key !== 'End') return;
+  const items = [...group.querySelectorAll('[role="tab"], [role="radio"]')].filter((b) => !b.hidden && !b.disabled && b.offsetParent);
+  const at = items.indexOf(e.target);
+  if (at < 0) return;
+  const to = items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + d + items.length) % items.length];
+  e.preventDefault(); e.stopPropagation();
+  to.focus(); to.click();
+}, true);
 
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return;
@@ -249,7 +262,7 @@ function showSystem() {
   // the tools only some systems have
   document.querySelectorAll('[data-feature]').forEach((el) => el.classList.toggle('no-feature', !feature(el.dataset.feature)));
   if (!feature('sfx') && $('btn-sfx').getAttribute('aria-pressed') === 'true') $('btn-sfx').click();
-  $('file-open').accept = [...SONG_EXTS.flatMap((x) => [`.${x}`, `.${x.toUpperCase()}`]), '.mid', '.midi', '.MID'].join(',');
+  $('file-open').accept = [...SONG_EXTS.flatMap((x) => [`.${x}`, `.${x.toUpperCase()}`]), '.mid', '.midi', '.MID', '.rmi', '.RMI'].join(',');
   helpFx();
   $('mx-note').textContent = app.system.mixerNote || '';
   $('rk-note').textContent = app.system.rackNote;
@@ -292,10 +305,8 @@ function openBytes(buf, name, path = null) {
         o += 8 + len + (len & 1);
       }
     }
-    let system = systemOfFile(b, name);
-    // an MSX song without SCC voices in one of the AY machines: it stays in that machine
-    if (system === MSX && app.system !== MSX && feature('msxsongs') && !MSX.songFromFile(b).extChunks().some((c) => c.id === 'SCCP')) system = app.system;
-    if (tag(0) === 'MThd') openMidiImport(buf, name);
+    const system = systemForFile(b, name);
+    if (tag(0) === 'MThd') openMidiImport(buf, name).catch((err) => showStatus(`Could not open ${name}: ${err.message}`, 8000));
     else if (/\.(mid|midi|rmi)$/i.test(name)) showStatus(`${name} is not a MIDI file, or it is damaged`, 8000);
     // (no system knows it: the current one's message says what is wrong)
     else loadSong((system || app.system).songFromFile(b), `Opened ${name}`, null, { path, ...(system ? { system } : {}) });
@@ -376,6 +387,9 @@ function asName(own) {
 // Save: on the desktop, back into the file it came from (Save As asks where)
 async function saveMTK(as = false) {
   commitField();                             // a value still being typed counts
+  // a file of another kind (an MSX .mtk opened in a ZX): Save As with this
+  // system's extension, so the file it came from keeps its own format
+  if (desk && app.filePath && !as && !new RegExp(`\\.${app.system.fileExt}$`, 'i').test(app.filePath)) as = true;
   saveNow();                                 // (the autosave has the song as saved, whatever happens next)
   const data = app.system.songToFile(app.song, app);
   const song = app.song, changes = app.changes;
@@ -429,7 +443,7 @@ $('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress
 
 async function exportMidi() {
   const sys = app.system, msx = sys.id === 'msx';
-  const mid = songToMidi(app.song, { hz: app.hz, ...(msx ? {} : { voices: sys.voiceCount(app), names: sys.voiceNames, fps: sys.rates.find((x) => x.hz === app.hz)?.fps }) });
+  const mid = songToMidi(app.song, { hz: app.hz, ...(msx ? {} : { voices: sys.voiceCount(app), names: sys.voiceNames, fps: sys.rates.find((x) => x.hz === app.hz)?.fps, insLabel: sys.insLabel }) });
   if (!await download(new Blob([mid], { type: 'audio/midi' }), `${fileBase()}.mid`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   $('exp-msg').textContent = `Done: ${(mid.length / 1024).toFixed(1)} KB.`;
 }
@@ -438,7 +452,9 @@ async function exportVgm() {
   const { vgm, seconds, loopSeconds } = app.system.makeVgm(app.song.data, { hz: app.hz, mixer: app.mixer, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
   if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-  $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.`;
+  // (a song that does not come back to its loop within 90 minutes is cut there)
+  const cutNote = !loopSeconds && seconds >= 90 * 60 - 2 ? ' The song is longer than 90 minutes: the file stops there, with no loop.' : '';
+  $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.${cutNote}`;
 }
 
 async function exportRom() {

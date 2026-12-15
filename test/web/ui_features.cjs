@@ -135,7 +135,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   check('.MTK file: Use copies that instrument', (await ev(() => window.msxtrack.app.song.insName(5))) === fileNames[1], `${fileNames[1]} / ${fileIns}`);
   await page.setInputFiles('#lib-file', { name: 'bad.mtk', mimeType: 'application/octet-stream', buffer: Buffer.from('nonsense') });
   await page.waitForTimeout(200);
-  check('a bad file is refused with a message', (await page.textContent('#status')).includes('Not a MSXTRACK'));
+  check('a bad file is refused with a message', (await page.textContent('#status')).includes('Not an MSXTRACK'));
 
   // ===================== piano roll tools =====================
   await page.click('#tab-roll');

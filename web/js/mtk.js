@@ -374,7 +374,8 @@ export class Song {
 
   static fromMTK(buf) {
     const b = new Uint8Array(buf);
-    if (b.length < 8 + SONGBLK || MAGIC.some((m, i) => b[i] !== m)) throw new Error('Not a MSXTRACK song (.MTK) file');
+    if (b.length < 6 || MAGIC.some((m, i) => b[i] !== m)) throw new Error('Not an MSXTRACK song (.MTK) file');
+    if (b.length < 8 + SONGBLK) throw new Error('The .MTK file is damaged (cut short)');
     if (b[6] !== 1) throw new Error('Unsupported .MTK version ' + b[6]);
     const n = b[7];
     if (n < 1 || n > MAXPAT || b.length < 8 + SONGBLK + n * PATSIZE) throw new Error('The .MTK file is damaged');
@@ -399,7 +400,13 @@ export class Song {
 
 // the "MTKX" trailer after the patterns
 function readExt(s, b, o, n) {
-  if (b.length < o + 4 || String.fromCharCode(...b.subarray(o, o + 4)) !== XMAGIC) return;
+  const cut = () => new Error('The .MTK file is damaged (cut short)');
+  if (b.length < o + 4) {
+    // (the start of an "MTKX" tag and then the end: cut short)
+    if (b.length > o && XMAGIC.startsWith(String.fromCharCode(...b.subarray(o)))) throw cut();
+    return;
+  }
+  if (String.fromCharCode(...b.subarray(o, o + 4)) !== XMAGIC) return;
   o += 4;
   while (o + 8 <= b.length) {
     const id = String.fromCharCode(...b.subarray(o, o + 4));
@@ -424,6 +431,7 @@ function readExt(s, b, o, n) {
     }
     o += L;                       // unknown chunks are skipped
   }
+  throw cut();                    // (no END: the file stops inside the trailer)
 }
 
 export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v | 0)); }
