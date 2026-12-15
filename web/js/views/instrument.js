@@ -102,7 +102,7 @@ function renderWave() {
 function drawWave() {
   const cv = $('wave-canvas');
   if (!cv.getContext) return;
-  const W = 512, H = 128, g = sharpCanvas(cv, W, H, true), v = app.song.getWave(app.wave);
+  const W = 512, H = 128, g = sharpCanvas(cv, W, H), v = app.song.getWave(app.wave);
   g.clearRect(0, 0, W, H);
   g.strokeStyle = 'rgba(255,255,255,.15)';
   g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
@@ -253,7 +253,7 @@ function renderSample() {
 function drawSample(k) {
   const cv = $('smp-wave');
   if (!k || !cv.getContext) return;
-  const w = 480, h = 56, g = sharpCanvas(cv, w, h, true);
+  const w = 480, h = 56, g = sharpCanvas(cv, w, h);
   g.clearRect(0, 0, w, h);
   const v = app.song.getSample(k);
   g.strokeStyle = insColor(app.ins);

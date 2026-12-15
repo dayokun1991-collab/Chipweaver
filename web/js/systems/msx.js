@@ -40,6 +40,7 @@ export const MSX = {
     return v === 7 ? ['Waveform', 'does nothing on voice H: the SCC chip gives H the same waveform as G (set it on G)']
       : ['Waveform', 'waveform xx (20 or more = the instrument\'s)'];
   },
+  rackNote: 'Each channel plays one instrument on one of the MSX voices (A–C, and the SCC voices D–H when the SCC is on). Channels on the same voice share it: one note at a time.',
   // more about an effect in the help (by its code)
   helpNotes: { '8xx': '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' },
   // the rack of an empty song: instruments to start with, on a voice and note

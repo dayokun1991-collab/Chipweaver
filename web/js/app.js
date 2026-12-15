@@ -249,6 +249,7 @@ function showSystem() {
   $('file-open').accept = [...SONG_EXTS.flatMap((x) => [`.${x}`, `.${x.toUpperCase()}`]), '.mid', '.midi', '.MID'].join(',');
   helpFx();
   $('mx-note').textContent = app.system.mixerNote || '';
+  $('rk-note').textContent = app.system.rackNote;
   // the frame rates the system has (the MSX: 60 or 50 Hz)
   const hz = $('hz');
   $('hz-label').title = app.system.ratesTitle || 'Frame rate';

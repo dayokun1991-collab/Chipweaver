@@ -59,6 +59,7 @@ export const PCE = {
     vgm: 'The HuC6280\'s register writes (VGM 1.61) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; keeps the mixer\'s volume and panning (the chip has both).',
   },
   makeVgm: (data, opts) => makePceVgm(data, opts),
+  rackNote: 'Each channel plays one instrument on one of the HuC6280\'s six voices (A–F; E and F can also play noise). Channels on the same voice share it: one note at a time.',
   savedNote: '',
   mixerNote: 'Volume and panning apply in the browser and to exports; the .PTK file is not changed.',
   features: { waves: true },
