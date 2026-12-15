@@ -686,10 +686,11 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
     const e = globalThis.outsideEnv();
     for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
     Object.assign(process.env, keep);
-    return { pre: e.LD_PRELOAD ?? null, path: e.PATH, portal: globalThis.portalArgs("https://example.org/a'b\\c") };
+    return { pre: e.LD_PRELOAD ?? null, path: e.PATH, portal: globalThis.portalArgs("https://example.org/a'b\\c"), folder: globalThis.fileManagerArgs("/tmp/it's here") };
   });
   check('... only Steam\'s overlay is taken out of LD_PRELOAD, and PATH stays without SYSTEM_PATH', steam2.pre === '/home/me/libmine.so' && steam2.path === '/usr/bin:/bin', JSON.stringify(steam2));
   check('... links go to the desktop portal as a quoted string', steam2.portal.at(-2) === "'https://example.org/a\\'b\\\\c'" && steam2.portal.at(-1) === '{}', JSON.stringify(steam2.portal));
+  check('... folders go to the file manager\'s D-Bus service as a file: URL', steam2.folder.includes('org.freedesktop.FileManager1.ShowFolders') && steam2.folder.at(-2) === "['file:///tmp/it\\'s%20here']" && steam2.folder.at(-1) === "''", JSON.stringify(steam2.folder));
   await page.waitForTimeout(1200);
   await ev(() => { window.open('https://example.com/none'); });
   await page.mouse.click(5, 890);
@@ -761,6 +762,25 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   proc2.kill('SIGHUP');
   check('SIGHUP with a hung page still ends the program', await Promise.race([gone2, new Promise((r) => setTimeout(() => r(false), 20000))]), `${Date.now() - t1} ms`);
   await app.close().catch(() => {});
+
+  // Linux: an XDG_CONFIG_HOME that can't be used (relative, under /proc, not
+  // writable) falls back to ~/.config instead of stopping or hanging; a good
+  // one is kept
+  if (process.platform === 'linux') {
+    const good = path.join(tmp, 'xdg');
+    for (const [x, want] of [['rel/config', null], ['/proc/nope/config', null], [good, good]]) {
+      const t0 = Date.now();
+      const a = await Promise.race([
+        electron.launch({ executablePath: exe ? path.resolve(exe) : require('electron'), args: baseArgs(), cwd: __dirname, env: { ...process.env, XDG_CONFIG_HOME: x } }),
+        new Promise((r) => setTimeout(() => r(null), 30000)),
+      ]);
+      if (!a) { check(`XDG_CONFIG_HOME=${x}: the program starts`, false, 'no start in 30 s'); continue; }
+      const got = await a.evaluate(({ app: ap }) => ({ env: process.env.XDG_CONFIG_HOME ?? null, appData: ap.getPath('appData'), userData: ap.getPath('userData') }));
+      const ok = want ? got.env === want && got.appData === want : got.env === null && got.appData === path.join(os.homedir(), '.config');
+      check(`XDG_CONFIG_HOME=${x}: ${want ? 'kept' : 'the program starts with ~/.config'}, the --user-data-dir profile stays`, ok && got.userData === path.join(tmp, 'profile'), `${JSON.stringify(got)} ${Date.now() - t0} ms`);
+      await a.close().catch(() => {});
+    }
+  }
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`RESULT fails=${fails}`);

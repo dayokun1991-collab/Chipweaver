@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { fileURLToPath } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const IS_MAC = process.platform === 'darwin';
 
 const SCHEME = 'msxtrack';
@@ -85,12 +85,21 @@ protocol.registerSchemesAsPrivileged([{
 if (process.platform === 'linux' && process.env.XDG_CONFIG_HOME !== undefined) {
   const x = process.env.XDG_CONFIG_HOME;
   let ok = path.isAbsolute(x);
-  if (ok) { try { fs.mkdirSync(x, { recursive: true }); fs.accessSync(x, fs.constants.W_OK); } catch { ok = false; } }
+  // (a folder that is there and writable, or one more level under one that
+  // is: a recursive mkdir would never return for a path under /proc)
+  if (ok) {
+    try {
+      if (!fs.existsSync(x)) { fs.accessSync(path.dirname(x), fs.constants.W_OK); fs.mkdirSync(x); }
+      ok = fs.statSync(x).isDirectory();
+      fs.accessSync(x, fs.constants.W_OK);
+    } catch { ok = false; }
+  }
   if (!ok) {
     const home = os.homedir();
     delete process.env.XDG_CONFIG_HOME;      // (also for what this program starts)
     app.setPath('appData', path.join(home, '.config'));
-    app.setPath('userData', path.join(home, '.config', app.getName()));
+    // (a profile given with --user-data-dir stays)
+    if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(home, '.config', app.getName()));
   }
 }
 
@@ -342,29 +351,44 @@ function openOutside(target) {
     // program's processes to Steam, which would show it as running (and
     // count the time) until the browser is closed too. The desktop portal
     // starts the browser on its own; xdg-open when there is no portal.
-    if (underSteam() && /^https?:/i.test(target)) {
-      try {
-        const c = spawn('gdbus', portalArgs(target), { env: outsideEnv(), stdio: 'ignore' });
-        let done = false;
-        const fallback = () => { if (!done) { done = true; xdgOpen(target); } };
-        c.on('error', fallback);                   // (no gdbus)
-        c.on('exit', (code) => { if (code === 0) done = true; else fallback(); });
-        return;
-      } catch { /* below */ }
+    if (underSteam()) {
+      if (/^https?:/i.test(target)) { dbusOpen(portalArgs(target), target); return; }
+      if (path.isAbsolute(target)) { dbusOpen(fileManagerArgs(target), target); return; }
     }
     if (xdgOpen(target)) return;
   }
   viaShell(target);
 }
 const underSteam = () => !!(process.env.SteamAppId || process.env.SteamGameId);
+// GVariant text for a string: in single quotes, with \ and ' escaped
+const gstr = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 // gdbus call … org.freedesktop.portal.OpenURI.OpenURI '' '<url>' {}
-// (the url as a GVariant string: in single quotes, with \ and ' escaped)
 function portalArgs(url) {
-  const v = `'${String(url).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-  return ['call', '--session', '--timeout', '5', '--dest', 'org.freedesktop.portal.Desktop',
-    '--object-path', '/org/freedesktop/portal/desktop', '--method', 'org.freedesktop.portal.OpenURI.OpenURI', "''", v, '{}'];
+  return ['call', '--session', '--timeout', '30', '--dest', 'org.freedesktop.portal.Desktop',
+    '--object-path', '/org/freedesktop/portal/desktop', '--method', 'org.freedesktop.portal.OpenURI.OpenURI', "''", gstr(url), '{}'];
 }
-if (!PACKAGED || TEST_BUILD) globalThis.portalArgs = portalArgs;     // (for the tests)
+// a folder: the file manager's own D-Bus service (Nautilus, Dolphin, Nemo,
+// Thunar, Caja… have it), which starts it on its own
+function fileManagerArgs(dir) {
+  return ['call', '--session', '--timeout', '30', '--dest', 'org.freedesktop.FileManager1',
+    '--object-path', '/org/freedesktop/FileManager1', '--method', 'org.freedesktop.FileManager1.ShowFolders',
+    `[${gstr(pathToFileURL(dir).href)}]`, "''"];
+}
+// Asked over D-Bus, so the program that opens it is not started from here.
+// xdg-open only when the service or gdbus is not there; a call that is slow
+// or fails otherwise may still open it, so it is not opened a second time.
+const DBUS_MISSING = /ServiceUnknown|UnknownMethod|UnknownInterface|UnknownObject|NameHasNoOwner|Cannot autolaunch|Could not connect|DBUS_SESSION_BUS_ADDRESS|No such file/i;
+function dbusOpen(args, target) {
+  let done = false, err = '';
+  const fallback = () => { if (!done) { done = true; xdgOpen(target); } };
+  try {
+    const c = spawn('gdbus', args, { env: outsideEnv(), stdio: ['ignore', 'ignore', 'pipe'] });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('error', fallback);                     // (no gdbus)
+    c.on('close', (code) => { if (code !== 0 && DBUS_MISSING.test(err)) fallback(); else done = true; });
+  } catch { fallback(); }
+}
+if (!PACKAGED || TEST_BUILD) Object.assign(globalThis, { portalArgs, fileManagerArgs });     // (for the tests)
 function xdgOpen(target) {
   try {
     const c = spawn('xdg-open', [target], { env: outsideEnv(), detached: true, stdio: 'ignore' });

@@ -55,7 +55,9 @@ const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const m = /^--(windows|linux|macos|desc|require)$/.exec(argv[i]);
   if (!m) die(`unknown option ${JSON.stringify(argv[i])} (use --windows, --linux, --macos, --desc, --require)`);
-  if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) die(`${argv[i]} needs a value`);
+  // (a description may start with --; a folder or list may not)
+  if (i + 1 >= argv.length || (m[1] !== 'desc' && argv[i + 1].startsWith('--'))) die(`${argv[i]} needs a value`);
+  if (m[1] in opts) die(`${argv[i]} is given twice`);
   opts[m[1]] = argv[++i];
 }
 const required = (opts.require || '').split(',').filter(Boolean);
@@ -66,7 +68,8 @@ const envId = (k) => {
   const raw = process.env[k];
   if (raw === undefined || raw.trim() === '') return null;
   const v = raw.trim();
-  if (!/^[1-9]\d{0,9}$/.test(v)) die(`${k} is not a Steam id (a number): ${JSON.stringify(raw)}`);
+  // (Steam ids are 32-bit)
+  if (!/^[1-9]\d{0,9}$/.test(v) || Number(v) > 4294967295) die(`${k} is not a Steam id (a number): ${JSON.stringify(raw)}`);
   return v;
 };
 const appId = envId('STEAM_APP_ID');
@@ -83,10 +86,26 @@ for (const [os, o] of Object.entries(OSES)) {
     if (d) sources[os] = d;
   }
 }
-const inside = (p, dir) => { const r = path.relative(dir, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
+const inside = (p, dir) => {
+  const r = CASELESS ? path.relative(dir.toLowerCase(), p.toLowerCase()) : path.relative(dir, p);
+  return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r));
+};
+// a path as the system finds it (links followed); a part that is not there yet
+// keeps its name under its nearest real parent
+const real = (p) => {
+  let head = path.resolve(p), tail = '';
+  for (;;) {
+    try { return path.join(fs.realpathSync(head), tail); } catch { /* up one */ }
+    const up = path.dirname(head);
+    if (up === head) return path.resolve(p);
+    tail = path.join(path.basename(head), tail); head = up;
+  }
+};
 for (const [os, src] of Object.entries(sources)) {
-  if (inside(src, OUT) || inside(OUT, src)) die(`${os}: ${src} overlaps ${OUT}, which is made anew (copy it somewhere else first)`);
   if (!fs.existsSync(src) || !fs.statSync(src).isDirectory()) die(`${os}: no folder ${src}`);
+  const a = real(src), b = real(OUT);
+  if (inside(a, b) || inside(b, a)) die(`${os}: ${src} overlaps ${OUT}, which is made anew (copy it somewhere else first)`);
 }
 
 // ---- made anew: content, scripts, LAUNCH.txt (steamcmd's output/ is kept)
@@ -106,6 +125,21 @@ const isMachO = (p) => {
     return MAGIC.has(b.toString('hex'));
   } catch { return false; }
 };
+// the processors a Mach-O file is for (a universal file lists several)
+const CPU = { 0x01000007: 'x86_64', 0x0100000c: 'arm64', 7: 'i386', 12: 'arm' };
+function archs(p) {
+  try {
+    const fd = fs.openSync(p, 'r'), b = Buffer.alloc(8 + 20 * 8);
+    fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
+    const m = b.toString('hex', 0, 4);
+    if (m === 'cafebabe') {                        // universal: big-endian header, then 20-byte entries
+      const n = Math.min(b.readUInt32BE(4), 8);
+      return Array.from({ length: n }, (_, i) => CPU[b.readUInt32BE(8 + i * 20)] || '?');
+    }
+    if (m === 'cffaedfe' || m === 'cefaedfe') return [CPU[b.readUInt32LE(4)] || '?'];   // one processor
+    return [];
+  } catch { return []; }
+}
 // an ELF program (not a library: those need no "can be run" flag)
 const isElfExe = (p) => {
   if (/\.so(\.\d+)*$/.test(p)) return false;
@@ -126,12 +160,14 @@ for (const [os, o] of Object.entries(OSES)) {
   found[os] = to;
   for (const f of o.files) check(`${os}: has ${f}`, fs.existsSync(path.join(to, f)));
   const all = walk(to);
-  // links: relative, and to something inside the program
+  // links: relative, and (followed all the way, as the system does) to
+  // something inside the program
+  const top = fs.realpathSync(to);
   const badLinks = all.filter((f) => {
     const p = path.join(to, f.replace(/[\\/]$/, ''));
     if (!fs.lstatSync(p).isSymbolicLink()) return false;
-    const t = fs.readlinkSync(p);
-    return path.isAbsolute(t) || !inside(path.resolve(path.dirname(p), t), to) || !fs.existsSync(p);
+    if (path.isAbsolute(fs.readlinkSync(p))) return true;
+    try { return !inside(fs.realpathSync(p), top); } catch { return true; }   // (nothing there, or a loop)
   });
   check(`${os}: links stay inside the program`, badLinks.length === 0, badLinks.slice(0, 5).join(', '));
   // what can be run keeps its "can be run" flag (the tar or upload can lose it)
@@ -140,6 +176,12 @@ for (const [os, o] of Object.entries(OSES)) {
       : os === 'linux' ? ['msxtrack-studio.sh', ...all.filter((f) => !f.endsWith(path.sep) && isElfExe(path.join(to, f)))] : [];
     const noExec = exes.filter((f) => !fs.existsSync(path.join(to, f)) || (fs.statSync(path.join(to, f)).mode & 0o111) === 0);
     if (exes.length) check(`${os}: its ${exes.length} programs can be run`, noExec.length === 0, noExec.slice(0, 5).join(', '));
+  }
+  // macOS: one program for Intel and Apple silicon (every Mach-O file has both)
+  if (os === 'macos') {
+    const machos = all.filter((f) => !f.endsWith(path.sep) && !fs.lstatSync(path.join(to, f)).isSymbolicLink() && isMachO(path.join(to, f)));
+    const single = machos.filter((f) => { const a = archs(path.join(to, f)); return !(a.includes('x86_64') && a.includes('arm64')); });
+    check(`${os}: its ${machos.length} programs are for Intel and Apple silicon`, machos.length > 0 && single.length === 0, single.slice(0, 5).map((f) => `${f}: ${archs(path.join(to, f)).join('+') || '?'}`).join(', '));
   }
   const extra = all.filter((f) => {
     const n = f.replace(/[\\/]$/, '');
@@ -222,6 +264,11 @@ MIDI files with the system (no installer runs): songs are opened from the
 program or dragged onto its window. macOS registers them from the app itself.
 `);
 
-console.log(`\nwritten: ${path.relative(process.cwd(), OUT) || OUT}/{content,scripts/app_build.vdf,LAUNCH.txt}`);
+// (a build that failed a check is not to be uploaded: no script for it)
+if (fails) {
+  fs.rmSync(path.join(OUT, 'scripts'), { recursive: true, force: true });
+  fs.writeFileSync(path.join(OUT, 'LAUNCH.txt'), `This build failed ${fails} check(s) of desktop/steam/make-steam.cjs and is not\nready for Steam: fix them and run it again.\n`);
+  console.log(`\nnot ready: ${path.relative(process.cwd(), OUT) || OUT}/content is there to look at, but no upload script`);
+} else console.log(`\nwritten: ${path.relative(process.cwd(), OUT) || OUT}/{content,scripts/app_build.vdf,LAUNCH.txt}`);
 console.log(fails ? `RESULT fails=${fails}` : 'RESULT fails=0');
 process.exit(fails ? 1 : 0);

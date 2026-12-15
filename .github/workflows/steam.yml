@@ -103,9 +103,21 @@ jobs:
           if [ "${{ matrix.os }}" = linux ]; then
             sudo apt-get update && sudo apt-get install -y xvfb
             xvfb-run -a node check-release.cjs "${{ matrix.exe }}"
-            # as Steam starts it: through msxtrack-studio.sh, as a user
-            MSXDESK_SMOKE=1 timeout 120 xvfb-run -a "${{ matrix.out }}/msxtrack-studio.sh" > smoke.txt 2>&1 || true
-            grep -q "MSXDESK READY" smoke.txt || { cat smoke.txt; echo "::error::msxtrack-studio.sh did not start the program"; exit 1; }
+            # as Steam starts it: through msxtrack-studio.sh, as a user (sh -x
+            # shows which way the launcher went: sandbox, SUID or --no-sandbox)
+            smoke() {
+              echo "::group::$1"
+              shift
+              env MSXDESK_SMOKE=1 "$@" timeout 120 xvfb-run -a sh -x "${{ matrix.out }}/msxtrack-studio.sh" > smoke.txt 2>&1 || true
+              cat smoke.txt
+              echo "::endgroup::"
+              echo "launcher: $(grep -E '^\+ (exec|echo) ' smoke.txt | tr '\n' ' ')"
+              grep -q "MSXDESK READY" smoke.txt || { echo "::error::msxtrack-studio.sh did not start the program"; exit 1; }
+            }
+            smoke "the launcher"
+            # a Wayland session whose display is gone, with X there: it must use X
+            smoke "the launcher, Wayland display missing" WAYLAND_DISPLAY=wayland-missing XDG_SESSION_TYPE=wayland
+            grep -q -- '--ozone-platform=x11' smoke.txt || { echo "::error::the launcher did not fall back to X"; exit 1; }
           else node check-release.cjs "${{ matrix.exe }}"; fi
       - name: Pack (keeping file modes and links)
         working-directory: desktop
@@ -139,6 +151,12 @@ jobs:
           STEAM_DEPOT_LINUX: ${{ secrets.STEAM_DEPOT_LINUX }}
           STEAM_DEPOT_MACOS: ${{ secrets.STEAM_DEPOT_MACOS }}
         run: |
+          # a release needs the real ids (a run by hand writes placeholders)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            miss=
+            for k in STEAM_APP_ID STEAM_DEPOT_WINDOWS STEAM_DEPOT_LINUX STEAM_DEPOT_MACOS; do [ -n "${!k}" ] || miss="$miss $k"; done
+            [ -z "$miss" ] || { echo "::error::a tag build needs the repository secrets:$miss"; exit 1; }
+          fi
           set --
           for os in windows linux macos; do
             if [ -f "built/steam-$os.tgz" ]; then mkdir -p "u/$os" && tar -C "u/$os" -xzf "built/steam-$os.tgz" && set -- "$@" "--$os" "u/$os"

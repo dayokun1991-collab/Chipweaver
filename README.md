@@ -534,24 +534,30 @@ macOS 13 or later), and setting the build live. The ids come from
 `STEAM_APP_ID` and `STEAM_DEPOT_WINDOWS` / `_LINUX` / `_MACOS`; they are never
 guessed (a missing one leaves a placeholder that steamcmd refuses, a wrong
 one is an error). The script checks each program: its files, that what must
-run can, links that stay inside it, and no installers, packages or debug
-files. On a Mac, `dist:steam` makes a program for that Mac's processor only,
+run can, links that stay inside it (followed to the end), no installers,
+packages or debug files, and on macOS that every program is for both Intel
+and Apple silicon. A build that fails a check keeps `content/` to look at
+but gets no `app_build.vdf`, and `LAUNCH.txt` says it is not ready. On a Mac, `dist:steam` makes a program for that Mac's processor only,
 without a signature: use the workflow for the Steam build.
 
 The **Steam build** workflow (`.github/workflows/steam.yml`, run by hand or
 by a `v*` tag that matches the version in `desktop/package.json`) builds all
 three systems on their own runners (macOS: one program for Intel and Apple
 silicon), checks each one (fuses, switches, it starts; on Linux also through
-`msxtrack-studio.sh`), and gives the whole folder as the `steam` artifact. A
-tag needs all three systems; a run by hand packs the ones that built. Its
+`msxtrack-studio.sh`, also with a Wayland display that is gone), and gives
+the whole folder as the `steam` artifact. A tag needs all three systems and
+the four Steam id secrets; a run by hand packs the ones that built. Its
 optional secrets sign the macOS app (and notarize it) and the Windows one;
 without them the macOS app has an ad-hoc signature only.
 
 Started by Steam on Linux, web links open through the desktop portal (so the
 browser is not counted as part of the program, which would keep it "running"
-in Steam) or else `xdg-open`, without Steam's overlay and runtime libraries.
+in Steam) and folders (About > Licenses) through the file manager's D-Bus
+service, or else `xdg-open`, without Steam's overlay and runtime libraries.
+A link is not opened a second time when the portal is just slow.
 `msxtrack-studio.sh` falls back to `--no-sandbox` also when a SUID-root
-`chrome-sandbox` cannot work (a `nosuid` drive, no-new-privileges), and to X
+`chrome-sandbox` cannot work (a `nosuid` drive, no-new-privileges; it says
+which), and to X
 when a Wayland session's display can't be reached. The program uses no
 Steamworks API, so it needs no `steam_appid.txt` and runs without Steam too.
 A Steam install runs no installer, so on Windows and Linux it does not
