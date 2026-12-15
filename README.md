@@ -430,6 +430,48 @@ pitches: both machines run their sound chips at 3.58 MHz. `web/songs/demo.ptk`
 is made by `tools/make_pce_demo.mjs`. Not yet: the chip's sample (DDA) mode,
 its LFO, and a player for real PC Engine programs.
 
+**More systems** (`web/js/systems/common/` and a file per system): the same
+engine plays every one of them, and a small driver per system turns what each
+voice plays (pitch, volume, tone or noise, the step's 0–31 byte) into the
+chips' register writes. Those writes feed both the sound chip emulations
+(`web/js/systems/chips/`) and the VGM export (VGM 1.61), so a VGM player
+plays what you hear. Each system has a demo song (`web/songs/demo.*`, made
+by `tools/make_demos.mjs`) and starting instruments; the step byte row of an
+instrument is named after what it does on the chip (DTY, NOI, SND, WAV).
+
+| System | Voices | Song file | What the step byte is |
+|---|---|---|---|
+| MSX-MUSIC | A–C PSG, D–L YM2413 (OPLL) FM | `.FMK` | PSG: noise period; FM: the FM sound |
+| NES | A, B pulse, C triangle, D noise, E DPCM | `.NTK` | duty 0–3; noise 0–15 (+16 short) |
+| Game Boy | A, B pulse, C wave, D noise | `.GTK` | duty; waveform (C); noise 0–15 (+16 short) |
+| Master System / Game Gear | A–C square, D noise | `.STK` | D's noise kind 0–7 |
+| Mega Drive / Genesis | A–F YM2612 FM, G–I square, J noise | `.MDK` | FM sound; J's noise kind |
+| Sound Blaster (PC) | A–I YMF262 (OPL3) FM | `.SBK` | the FM sound |
+| ZX Spectrum 128, Amstrad CPC, Atari ST | A–C AY-3-8910 / YM2149 | `.ZTK`, `.CTK`, `.ATK` | noise period |
+
+* The **AY machines** play MSX songs as they are (they open `.MTK` files,
+  envelope, sample drums and all) with the chip at the machine's clock
+  (1.77, 1 and 2 MHz) and frame rate; the periods are scaled so the notes
+  keep their pitch.
+* **NES**: voice E plays the song's sample drums as 1-bit DPCM (the sample
+  for an instrument, at a rate that follows the note); the VGM file holds
+  them in its DPCM memory.
+* **Game Boy**: voice C has its own instruments (W1–WF) that pick one of the
+  song's 32 waveforms, drawn in the waveform editor (16 levels).
+* **FM** (MSX-MUSIC, Mega Drive, Sound Blaster): an FM instrument's steps pick
+  one of the song's 32 FM sounds (the SND row), edited under the steps:
+  algorithm, feedback and each operator's multiple, level, envelope rates,
+  sustain level, waveform (OPL3: 8), tremolo, vibrato and key scaling, in the
+  chip's own ranges (2 operators on the OPLL and OPL3, 4 on the YM2612).
+  The volume column and the volume steps make the carriers softer; a new
+  note keys the voice off and on again. On the OPLL a sound can be one of
+  its 15 built-in ones; the others share the chip's one sound of its own (the
+  last one played). Mega Drive voice F plays sample drums through the DAC.
+  The FM emulation (`chips/fm.js`) follows the chips' envelopes, waveforms
+  and algorithms closely but is not exact; the VGM files play on exact
+  emulations. Not yet: the OPLL's rhythm mode, OPL3 four-operator voices,
+  the YM2612's LFO and SSG-EG.
+
 ### Desktop version (`desktop/`)
 
 The Studio also runs as a desktop program for Windows, macOS and Linux:
@@ -458,7 +500,8 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
 * "Save the changes?" when you close the window or open another song with
   unsaved changes; **Don't Save** really throws them away, including the
   autosave
-* `.mtk`, `.ptk`, MIDI and `.rmi` files opening in it from the file manager
+* song files of every system (`.mtk`, `.ptk`, `.fmk`, `.ntk`, `.gtk`, `.stk`,
+  `.mdk`, `.sbk`, `.ztk`, `.ctk`, `.atk`), MIDI and `.rmi` files opening in it from the file manager
   (once an installer or the AppImage has registered them; not a Steam
   install on Windows or Linux), from
   the command line (paths or `file://` URIs) or by dropping them on the
@@ -561,7 +604,7 @@ which), and to X
 when a Wayland session's display can't be reached. The program uses no
 Steamworks API, so it needs no `steam_appid.txt` and runs without Steam too.
 A Steam install runs no installer, so on Windows and Linux it does not
-register `.mtk`, `.ptk` or MIDI files with the system (songs are opened from
+register song or MIDI files with the system (songs are opened from
 the program or dragged onto it); macOS registers them from the app. The app
 icon is `desktop/build/icon.png` (from `icon.svg`; `window-icon.png` is the
 Linux window's); Steam's own store and library art is uploaded in Steamworks.

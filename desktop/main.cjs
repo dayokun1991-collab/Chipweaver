@@ -33,16 +33,22 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 
 // the export formats the page may save, and their dialog filters
 const KINDS = Object.freeze(Object.assign(Object.create(null), {
-  mtk: 'MSXTRACK song', ptk: 'PC Engine song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
+  mtk: 'MSXTRACK song', ptk: 'PC Engine song', fmk: 'MSX-MUSIC song', ntk: 'NES song', gtk: 'Game Boy song', stk: 'Master System song',
+  mdk: 'Mega Drive song', sbk: 'Sound Blaster song', ztk: 'ZX Spectrum song', ctk: 'Amstrad CPC song', atk: 'Atari ST song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
 }));
 const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
 // the song files of the Studio's systems (web/js/systems/*.js fileExt; KINDS
 // names them): files the page may open again and save into
-const SONGS = Object.freeze(['mtk', 'ptk']);
+// (each one's first six bytes: what it is, whatever its name)
+const MAGICS = Object.freeze({
+  MSXTRK: 'mtk', PCETRK: 'ptk', FMKTRK: 'fmk', NESTRK: 'ntk', 'GBTRK!': 'gtk', SMSTRK: 'stk',
+  'MDTRK!': 'mdk', SBLTRK: 'sbk', ZXSTRK: 'ztk', CPCTRK: 'ctk', ATSTRK: 'atk',
+});
+const SONGS = Object.freeze(Object.values(MAGICS));
 const isSong = (k) => SONGS.includes(k);
 const SONG_FILE = new RegExp(`\\.(${SONGS.join('|')})$`, 'i');
 // a song's own kind, from its first bytes (a PC Engine song: "PCETRK")
-const dataKind = (data) => (Buffer.from(data.subarray(0, 6)).toString('latin1') === 'PCETRK' ? 'ptk' : 'mtk');
+const dataKind = (data) => (Object.hasOwn(MAGICS, Buffer.from(data.subarray(0, 6)).toString('latin1')) ? MAGICS[Buffer.from(data.subarray(0, 6)).toString('latin1')] : 'mtk');
 const songKind = (p) => SONGS.find((k) => p.toLowerCase().endsWith(`.${k}`)) || SONGS[0];
 // (GTK's filters tell upper from lower case)
 const cases = (e) => [e, e.toUpperCase(), e[0].toUpperCase() + e.slice(1)];

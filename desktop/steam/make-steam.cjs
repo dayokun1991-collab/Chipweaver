@@ -259,8 +259,8 @@ ${Object.keys(found).map((os) => `     ${OSNAME[os].padEnd(16)} Executable: ${OS
 4. SteamPipe > Builds: set the new build live on a branch (default, or a
    beta branch to try it first), then Publish.
 
-Files: on Windows and Linux a Steam install does not register .mtk, .ptk or
-MIDI files with the system (no installer runs): songs are opened from the
+Files: on Windows and Linux a Steam install does not register song files
+(.mtk, .ptk and the other systems') or MIDI files with the system (no installer runs): songs are opened from the
 program or dragged onto its window. macOS registers them from the app itself.
 `);
 

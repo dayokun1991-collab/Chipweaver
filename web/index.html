@@ -80,8 +80,6 @@
       <details open>
         <summary>Instruments</summary>
         <div class="voices ins-bank" id="ins-bank" role="radiogroup" aria-label="Instrument bank" hidden>
-          <button role="radio" data-bank="0" title="Instruments for the PSG voices A-C">PSG A–C</button>
-          <button role="radio" data-bank="16" title="Instruments for the SCC voices D-H">SCC D–H</button>
         </div>
         <div class="ins-list" id="ins-list" role="listbox" aria-label="Instruments"></div>
         <p class="note">Click to select (the piano keys play it). Drag onto a channel rack line to give it this instrument, or onto the rack to add a line.</p>
@@ -205,7 +203,7 @@
         <label class="field">Loop <select id="ins-loop"></select></label>
         <label class="field">Speed <input id="ins-speed" type="number" min="1" max="63" title="Frames per step"></label>
       </div>
-      <div class="fields psg-only">
+      <div class="fields psg-only env-only">
         <label class="field">Envelope <select id="ins-shape"></select></label>
         <label class="field">Env. pitch <select id="ins-emode">
           <option value="0">Fixed period</option><option value="1">Note, octave down</option>
@@ -224,6 +222,19 @@
         <canvas id="wave-canvas" width="512" height="128" tabindex="0" role="slider" aria-valuemin="-128" aria-valuemax="127" title="Draw the waveform: 32 steps, -128 to 127. Keys: ← → choose a step, ↑ ↓ change it (Shift: by 16), Home/End: top/bottom" aria-label="Waveform editor"></canvas>
         <p class="note" id="wave-note">Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G's waveform (one chip limit).</p>
       </div>
+      <div class="fm-only fm-edit" id="fm-edit">
+        <div class="fields">
+          <label class="field" title="The SND row picks an FM sound for each step">FM sound <select id="fm-num"></select></label>
+          <label class="field">Start from <select id="fm-preset"><option value="">Load a sound…</option></select></label>
+          <label class="field fm-rom" title="The YM2413's built-in sounds; 0: this sound's own settings (the chip has one of its own at a time)">Built-in <select id="fm-rom"></select></label>
+          <label class="field">Algorithm <select id="fm-alg"></select></label>
+          <label class="field" title="How much operator 1 modulates itself (0-7)">Feedback <input id="fm-fb" type="number" min="0" max="7"></label>
+          <button id="fm-hear" class="play" title="Hear this instrument">▶</button>
+        </div>
+        <p class="note" id="fm-alg-note"></p>
+        <table class="fm-ops" id="fm-ops"></table>
+        <p class="note" id="fm-note"></p>
+      </div>
       </div>
       <div id="ins-knobs" hidden>
         <div class="knobs" id="kn-sound" aria-label="Sound"></div>
@@ -241,11 +252,11 @@
         <label class="field" title="After its last step, carry on with another instrument's steps: chain instruments for sounds longer than 16 steps">Then play <select id="ins-next"></select></label>
         <span class="note" id="ins-chain"></span>
       </div>
-      <div class="fields psg-only" data-feature="samples">
+      <div class="fields psg-only smp-only" data-feature="samples">
         <label class="field" title="Play a sampled drum through this voice's volume register when a note starts (the note's pitch does not change it)">Sample drum <select id="ins-smp"></select></label>
         <span class="note" id="smp-info"></span>
       </div>
-      <div class="smp-edit psg-only" id="smp-edit" hidden>
+      <div class="smp-edit psg-only smp-only" id="smp-edit" hidden>
         <canvas id="smp-wave" width="480" height="56" title="The sample as the MSX plays it: 16 volume levels"></canvas>
         <div class="btnrow">
           <select id="smp-kit" title="Put a drum from the built-in kit in this sample slot"><option value="">Built-in drum…</option></select>

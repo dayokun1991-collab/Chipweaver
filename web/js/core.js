@@ -1,5 +1,5 @@
 // Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
-import { clamp, MAXPAT } from './mtk.js';
+import { clamp, MAXPAT, SCCINS } from './mtk.js';
 import { sccDefaults } from './sccdefaults.js';
 import { DEFAULT_SYSTEM, systemById, SYSTEMS, systemOfFile, SONG_EXTS } from './systems/index.js';
 
@@ -91,10 +91,11 @@ export function clampSelection() {
   app.pat = clamp(app.pat, 0, MAXPAT - 1);
   app.row = clamp(app.row, 0, s.patlen - 1);
   // an instrument of a chip that is not shown (the SCC off): the same number on the first chip
+  // (or of a bank this system does not have)
   let chip = app.system.chips[insChip(app.ins)];
-  if (!chipShown(chip)) {
+  if (!chip || !chipShown(chip)) {
     const first = Object.values(app.system.chips)[0];
-    app.ins = app.ins - chip.bank + first.bank;
+    app.ins = (app.ins > SCCINS ? app.ins - SCCINS : app.ins) + first.bank;
     chip = first;
   }
   app.ins = clamp(app.ins, chip.bank + 1, chip.bank + chip.count);
@@ -315,6 +316,7 @@ export function setSystem(system) {
   app.mute = new Array(system.maxVoices).fill(false);
   app.mixer = { gain: new Array(system.maxVoices).fill(1), pan: new Array(system.maxVoices).fill(0) };
   app.ch = 0; app.rollVoice = 0; app.col = 0;
+  app.ins = Object.values(system.chips)[0].bank + 1;
   audio.send({ type: 'system', system: system.id });
   audio.send({ type: 'mute', mute: app.mute });
   audio.send({ type: 'mix', ...app.mixer });

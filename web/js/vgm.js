@@ -4,6 +4,7 @@
 // the second pass, from the song's loop point, is what players loop.
 import { Engine, burstTimes } from './engine.js';
 import { S_LEN, S_LOOP, Song } from './mtk.js';
+import { scaledRegs } from './psg.js';
 
 export const VGM_RATE = 44100;
 export const MSX_PSG_CLOCK = 1789773;          // 3.579545 MHz / 2
@@ -84,9 +85,11 @@ export function gd3(tags) {
 }
 
 // songData: the Song's bytes; returns { vgm: Uint8Array, seconds, loopSeconds }
-export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
+// (the AY machines: clock, ayType (0 AY-3-8910, 0x10 YM2149), fps, system)
+export function makeVgm(songData, { hz = 60, title = '', date = '', clock = MSX_PSG_CLOCK, ayType = 0, fps = 0, system = 'MSX' } = {}) {
   const { frames, loopStart } = playFrames(songData);
-  const perFrame = VGM_RATE / (hz === 50 ? 50.159 : 59.923);
+  if (clock !== MSX_PSG_CLOCK) for (const f of frames) f.regs = scaledRegs(f.regs, clock);
+  const perFrame = VGM_RATE / (fps || (hz === 50 ? 50.159 : 59.923));
   const cmd = [];
   const last = new Int16Array(14).fill(-1);
   const sccLast = new Int16Array(144).fill(-1);
@@ -140,7 +143,7 @@ export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
   });
   cmd.push(0x66);
 
-  const tag = gd3({ title, date, notes: 'Made with MSXTRACK Studio' });
+  const tag = gd3({ title, date, system, notes: 'Made with MSXTRACK Studio' });
   const head = 0x100, size = head + cmd.length + tag.length;
   const out = new Uint8Array(size), v = new DataView(out.buffer);
   out.set([0x56, 0x67, 0x6d, 0x20], 0);                  // "Vgm "
@@ -154,8 +157,8 @@ export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
   }
   v.setUint32(0x24, hz === 50 ? 50 : 60, true);
   v.setUint32(0x34, head - 0x34, true);                  // data starts at 100h
-  v.setUint32(0x74, MSX_PSG_CLOCK, true);                // AY-3-8910 clock
-  out[0x78] = 0x00;                                      // AY8910
+  v.setUint32(0x74, clock, true);                        // AY-3-8910 clock
+  out[0x78] = ayType;                                    // AY8910 (0x10: YM2149)
   out[0x79] = 0x00;
   if (useScc) v.setUint32(0x9c, SCC_CLOCK, true);         // K051649 (SCC)
   out.set(cmd, head);

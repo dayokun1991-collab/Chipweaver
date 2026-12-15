@@ -54,9 +54,9 @@ check(!app.scc, 'fake: the MSX\'s SCC is off after switching system');
 // 3. an autosave of a system this version doesn't have: kept until the song changes
 const KEY = 'msxtrack-web-song';
 app.starting = false;
-const theirs = JSON.stringify({ system: 'nes', mtk: 'AAAA', saved: false, path: null });
+const theirs = JSON.stringify({ system: 'nosuch', mtk: 'AAAA', saved: false, path: null });
 localStorage.setItem(KEY, theirs);
-check(C.restoreSong()?.unknown === 'nes', 'unknown system: restoreSong says which');
+check(C.restoreSong()?.unknown === 'nosuch', 'unknown system: restoreSong says which');
 C.loadSong(new Song(), null, null, { system: C.systemById('msx'), keep: true });
 C.saveNow();
 check(localStorage.getItem(KEY) === theirs, 'unknown system: the autosave is kept');

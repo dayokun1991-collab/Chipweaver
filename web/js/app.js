@@ -17,6 +17,7 @@ import './views/rack.js';
 import { onRollEdit } from './views/pianoroll.js';
 import { trackerKey, noteFromCode, buildPiano, grid, updateHint } from './views/tracker.js';
 import { setIns, setInsUi } from './views/instrument.js';
+import './views/fmedit.js';
 import './views/mixer.js';
 
 // ---------------------------------------------------------------------------
@@ -421,7 +422,8 @@ dlgExport.querySelector('.fmts').addEventListener('change', expFormat);
 $('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; expFormats(); expFormat(); dlgExport.showModal(); };
 
 async function exportMidi() {
-  const mid = songToMidi(app.song, { hz: app.hz });
+  const sys = app.system, msx = sys.id === 'msx';
+  const mid = songToMidi(app.song, { hz: app.hz, ...(msx ? {} : { voices: sys.voiceCount(app), names: sys.voiceNames, fps: sys.rates.find((x) => x.hz === app.hz)?.fps }) });
   if (!await download(new Blob([mid], { type: 'audio/midi' }), `${fileBase()}.mid`)) { $('exp-msg').textContent = 'Not saved.'; return; }
   $('exp-msg').textContent = `Done: ${(mid.length / 1024).toFixed(1)} KB.`;
 }

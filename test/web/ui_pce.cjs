@@ -29,7 +29,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-pce-'));
 
   // ---- the picker ----
-  check('the System list has the MSX and the PC Engine', (await page.$$eval('#system option', (o) => o.map((x) => x.value).join())) === 'msx,pce' && !(await page.isDisabled('#system')));
+  check('the System list has the MSX and the PC Engine', /^msx,.*pce/.test(await page.$$eval('#system option', (o) => o.map((x) => x.value).join())) && !(await page.isDisabled('#system')));
   await page.evaluate(() => window.msxtrack.app.song.name = 'CHANGED');   // (unsaved: it asks first)
   await page.selectOption('#system', 'pce');
   await page.waitForFunction(() => window.msxtrack.app.system.id === 'pce');

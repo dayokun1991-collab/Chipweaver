@@ -37,7 +37,7 @@ function clampPitch(hl) {
   return (hl >> 8) >= 0xf0 ? hl : 0xf001;
 }
 
-function newChannel() {
+export function newChannel() {
   return {
     note: 0, ins: 0, insOff: 0, step: 0, stick: 0, active: 0, vol: 15,
     swp: 0, sld: 0, fx: 0xff, fxp: 0, arpc: 0, vibp: 0, cut: 0xff, dly: 0,
@@ -78,10 +78,12 @@ export class Engine {
   // ---- addressing ----
   patAddr(p) { if (p >= this.numpat) p = 0; return PATBASE + p * PATSIZE; }
   insAddr(i) { return this.insBase + (i & 255) * INSSZ; }
+  // a channel's instrument bank: its own (systems/common: per voice), else the one in use
+  insAddrOf(c, i) { return (c.bank ?? this.insBase) + (i & 255) * INSSZ; }
   // voice 0-2 = PSG A-C, 3-7 = SCC D-H
   voice(v) { return v < 3 ? this.ch[v] : this.scc[v - 3]; }
   withScc(fn) { const b = this.insBase; this.insBase = SCCIBASE; try { return fn(); } finally { this.insBase = b; } }
-  setInstr(c, i) { c.ins = i; c.insOff = this.insAddr(i); }
+  setInstr(c, i) { c.ins = i; c.insOff = this.insAddrOf(c, i); }
   setPatptr(pos) {
     let p = this.data[S_ORDERS + pos];
     if (p >= this.numpat) p = 0;
@@ -367,6 +369,7 @@ export class Engine {
 
   triggerNote(c, note) {
     c.note = note;
+    c.trig = ((c.trig | 0) + 1) & 0xffff;   // (a new note: other systems' players key on again)
     this.smpNote(c);
     c.active = 1;
     c.step = 0; c.stick = 0; c.swp = 0; c.sld = 0; c.vibp = 0; c.arpc = 0;
@@ -488,7 +491,7 @@ export class Engine {
     const len = d[ins + I_LEN];
     const flags = (i, k) => d[i + I_STEPS + k * 5 + 4];
     if (s >= len && d[ins + I_NEXT] & 15) {
-      c.insOff = this.insAddr(d[ins + I_NEXT] & 15);   // chained: its steps follow on
+      c.insOff = this.insAddrOf(c, d[ins + I_NEXT] & 15);   // chained: its steps follow on
       c.step = 0; c.stick = 0;
       if (flags(c.insOff, 0) & 4) this.envRestart(c.insOff);   // with its own envelope shape
       return;

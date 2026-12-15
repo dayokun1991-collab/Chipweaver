@@ -30,7 +30,20 @@ function render() {
 
 function renderInsList() {
   const bank = insBank(app.ins);
-  $('ins-bank').hidden = !app.scc;           // (the MSX's SCC bank)
+  // a button per instrument bank of the chips shown (the MSX's SCC: while it is on)
+  const sys = app.system, chips = Object.values(sys.chips).filter((c) => !c.optional || app.scc);
+  const banks = [...new Set(chips.map((c) => c.bank))].sort((a, b) => Math.min(...chips.filter((c) => c.bank === a).flatMap((c) => c.voices)) - Math.min(...chips.filter((c) => c.bank === b).flatMap((c) => c.voices)));
+  const el = $('ins-bank'), key = `${sys.id}:${banks}`;
+  el.hidden = banks.length < 2;
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.innerHTML = banks.map((b) => {
+      const cs = chips.filter((c) => c.bank === b), vs = cs.flatMap((c) => c.voices).sort((x, y) => x - y);
+      const run = vs.every((v, k) => !k || v === vs[k - 1] + 1);
+      const names = vs.map((v) => sys.voiceNames[v]), range = run && vs.length > 2 ? `${names[0]}–${names.at(-1)}` : names.join(' ');
+      return `<button role="radio" data-bank="${b}" title="Instruments for the ${esc(cs.map((c) => c.name).join(', '))} voices ${range}">${esc(cs[0].label)} ${range}</button>`;
+    }).join('');
+  }
   document.querySelectorAll('#ins-bank [data-bank]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.bank === bank));
   let h = '';
   for (let k = 1; k < 16; k++) {

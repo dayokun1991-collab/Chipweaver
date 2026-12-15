@@ -13,8 +13,18 @@
 //   command(message)                     the system's own messages (preview notes…)
 import { MsxPlayer } from './msx/player.js';
 import { PcePlayer } from './pce/player.js';
+import { ayPlayer } from './ay/player.js';
+import { SmsPlayer } from './sms.js';
+import { NesPlayer } from './nes.js';
+import { GbPlayer } from './gb.js';
+import { MmPlayer } from './msxmusic.js';
+import { SbPlayer } from './soundblaster.js';
+import { MdPlayer } from './genesis.js';
 
-export const PLAYERS = { msx: MsxPlayer, pce: PcePlayer };
+export const PLAYERS = {
+  msx: MsxPlayer, pce: PcePlayer, sms: SmsPlayer, nes: NesPlayer, gb: GbPlayer, msxmusic: MmPlayer, soundblaster: SbPlayer, genesis: MdPlayer,
+  zx: ayPlayer(1773400, { 50: 50.021 }), cpc: ayPlayer(1000000, { 50: 50.08 }), atarist: ayPlayer(2000000, { 50: 50.053, 60: 60 }),
+};
 
 export function createPlayer(system, sampleRate, data, hz) {
   const P = Object.hasOwn(PLAYERS, system) && PLAYERS[system];

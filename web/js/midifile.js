@@ -223,14 +223,15 @@ const PPQ = 96;
 
 // The song as played once through its playlist, as a type 1 MIDI file with
 // one track per voice and instrument (like the channel rack's lines).
-export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
+// (other systems: voices, their names, fps: the frame rate)
+export function songToMidi(song, { hz = 60, rowsPerBeat = 4, voices = null, names = 'ABCDEFGH', fps = 0 } = {}) {
   const tpr = PPQ / rowsPerBeat;
   const events = new Map();       // `${voice}:${ins}` -> [{ tick, on, note, vel }]
   const tempos = [];
   // a groove plays at its average speed, until an Fxx
   let tick = 0, speed = song.rowTicks;
   tempos.push({ tick: 0, speed });
-  const scc = song.usesScc(), NV = scc ? 8 : 3;   // the SCC voices D-H too, when the song has them
+  const scc = song.usesScc(), NV = voices ?? (scc ? 8 : 3);   // the SCC voices D-H too, when the song has them
   const playing = new Array(NV).fill(null);   // per voice: { key, note, at }
   const insNow = new Array(NV).fill(0);
   const add = (key, ev) => { if (!events.has(key)) events.set(key, []); events.get(key).push(ev); };
@@ -298,7 +299,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
   const tracks = [];
   // the tempo track: rows per second = hz / speed
   const t0 = tempos.map(({ tick: tk, speed: sp }) => {
-    const us = Math.round((sp * rowsPerBeat * 1e6) / (hz === 50 ? 50.159 : 59.923));
+    const us = Math.round((sp * rowsPerBeat * 1e6) / (fps || (hz === 50 ? 50.159 : 59.923)));
     return { tick: tk, bytes: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] };
   });
   t0.unshift({ tick: 0, bytes: [0xff, 0x03, ...vlq(song.name.length), ...text(song.name)] });
@@ -310,8 +311,8 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
   let ch = 0;
   for (const key of keys) {
     const [v, i] = key.split(':').map(Number);
-    if (!own) ch = v;
-    const nm = `${'ABCDEFGH'[v]} ${song.insName(i) || `INS ${i & 15}`}`;
+    if (!own) ch = v < 9 ? v : Math.min(15, v + 1);   // (channel 10 is drums)
+    const nm = `${names[v]} ${song.insName(i) || `INS ${i & 15}`}`;
     const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
     for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
     const rank = (e) => (e.bytes[0] === 0xff ? 0 : e.bytes[0] & 0xf0);

@@ -4,6 +4,25 @@
 
 export const PSG_CLOCK = 3579545 / 2;   // 1.7897725 MHz on every MSX
 
+// the AY machines (systems/ay): the engine's MSX periods at another clock
+// an MSX period scaled to another clock (1-4095; noise 1-31)
+export const scalePeriod = (per, clock, max = 4095) => Math.max(1, Math.min(max, Math.round((per || 1) * clock / PSG_CLOCK)));
+
+// the registers as the engine writes them (MSX periods) -> the chip's
+export function scaledRegs(regs, clock) {
+  const r = Uint8Array.from(regs);
+  for (let c = 0; c < 3; c++) {
+    const p = scalePeriod(regs[c * 2] | ((regs[c * 2 + 1] & 15) << 8), clock);
+    r[c * 2] = p & 255; r[c * 2 + 1] = p >> 8;
+  }
+  r[6] = scalePeriod(regs[6] & 31, clock, 31);
+  const e = Math.max(1, Math.min(65535, Math.round(((regs[11] | (regs[12] << 8)) || 1) * clock / PSG_CLOCK)));
+  r[11] = e & 255; r[12] = e >> 8;
+  return r;
+}
+
+
+
 // measured AY-3-8910 output levels for volume 0-15
 const LEVELS = [0, 0.0137, 0.0205, 0.0291, 0.0423, 0.0618, 0.0847, 0.1369,
   0.1691, 0.2647, 0.3527, 0.4499, 0.5704, 0.6873, 0.8482, 1.0];

@@ -29,8 +29,15 @@
 // instruments); its player is listed in systems/audio.js under the same id.
 import { MSX } from './msx.js';
 import { PCE } from './pce.js';
+import { ZX, CPC, ST } from './ay.js';
+import { SMS } from './sms.js';
+import { NES } from './nes.js';
+import { GB } from './gb.js';
+import { MSXMUSIC } from './msxmusic.js';
+import { SOUNDBLASTER } from './soundblaster.js';
+import { GENESIS } from './genesis.js';
 
-export const SYSTEMS = [MSX, PCE];
+export const SYSTEMS = [MSX, MSXMUSIC, PCE, NES, GB, SMS, GENESIS, SOUNDBLASTER, ZX, CPC, ST];
 export const DEFAULT_SYSTEM = MSX;
 // the system of a song file (by its contents, else its extension), or null
 export const systemOfFile = (bytes, name = '') => SYSTEMS.find((s) => s.isSongFile(bytes))

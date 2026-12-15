@@ -12,6 +12,16 @@ import { KIT, kitSample, toLevels, resample, levelToAudio, SMP_RATE } from '../s
 // a wavetable instrument (the MSX's SCC, the PC Engine) and the step flags its chip has
 const isWaveIns = (i) => !!app.system.chips[insChip(i)].wave;
 const insFlags = (i) => app.system.chips[insChip(i)].stepFlags || [1, 2, 4, 8];
+// a row of the step editor; the step's 0-31 byte is what it is on the
+// instrument's chip (noise period, waveform, duty, FM sound)
+function stepRow(i, key) {
+  const r0 = STEP_ROWS.find((x) => x.key === key), chip = app.system.chips[insChip(i)];
+  if (key !== 3) return r0;
+  if (chip.byteRow) return { ...r0, ...chip.byteRow };
+  return chip.wave ? { ...r0, label: 'WAV', title: chip.waveTitle || 'Waveform 0-31 for this step' } : r0;
+}
+// what the instrument's chip has: the AY's envelope, sample drums, the knobs editor
+const chipHas = (i, what) => !!app.system.chips[insChip(i)][what];
 
 const STEP_ROWS = [
   { key: 1, label: 'ARP', min: -96, max: 96, signed: true, title: 'Semitones added to the note' },
@@ -49,10 +59,15 @@ function render() {
   const scc = isWaveIns(i);
   $('ins-title').textContent = `${insCss(i) ? `${chipLabel(insChip(i))} ` : ''}${insLabel(i)} ${s.insName(i)}`;
   $('ins-title').style.color = insColor(i);
-  document.querySelector('.instr').classList.toggle('scc', scc);
+  const box = document.querySelector('.instr'), knobs = !scc && chipHas(i, 'knobs');
+  box.classList.toggle('scc', scc);
+  box.classList.toggle('no-env', !chipHas(i, 'env'));
+  box.classList.toggle('no-smp', !chipHas(i, 'samples'));
+  box.classList.toggle('no-knobs', !knobs);
+  box.classList.toggle('fm', chipHas(i, 'fm'));
   setVal('ins-name', s.insName(i));
   renderNext();
-  if (scc) {                         // a wavetable instrument (the SCC's): the classic editor, with the waveform
+  if (!knobs) {                      // a wavetable instrument (the SCC's) or a chip without knobs: the classic editor
     $('ins-classic').hidden = false;
     $('ins-knobs').hidden = true;
   } else {
@@ -60,7 +75,7 @@ function render() {
     $('ins-knobs').hidden = app.insUi !== 'knobs';
     renderSample();
   }
-  if (app.insUi === 'knobs' && !scc) { renderKnobs(); markStep(app.shownStep); return; }
+  if (app.insUi === 'knobs' && knobs) { renderKnobs(); markStep(app.shownStep); return; }
   setVal('ins-len', s.insByte(i, I_LEN));
   setVal('ins-speed', s.insByte(i, I_SPEED));
   setVal('ins-eper', s.insByte(i, I_EPERL) | (s.insByte(i, I_EPERH) << 8));
@@ -78,6 +93,7 @@ function render() {
   $('ins-emode').value = Math.min(4, s.insByte(i, I_EMODE));
   renderSteps();
   if (scc) renderWave();
+  if (chipHas(i, 'fm')) emit('onFmPatch');
 }
 
 // ---- SCC waveforms ----
@@ -287,9 +303,8 @@ function renderSteps() {
     const v = s.stepByte(i, k, 0) & 15;
     h += `<div class="bar${k >= len ? ' off' : ''}" data-step="${k}" title="Volume ${v} (keys: ↑ ↓, ← → for the next step)" role="slider" aria-label="VOL step ${k}" aria-valuemin="0" aria-valuemax="15" aria-valuenow="${v}" tabindex="${k === barCur ? 0 : -1}"><i style="height:${(v / 15) * 100}%"></i><span>${hex(v, 1)}</span></div>`;
   }
-  const scc = isWaveIns(i);
   for (const r0 of STEP_ROWS) {
-    const r = scc && r0.key === 3 ? { ...r0, label: 'WAV', title: app.system.chips[insChip(i)].waveTitle || 'Waveform 0-31 for this step' } : r0;
+    const r = stepRow(i, r0.key);
     h += `<span class="lab" title="${r.title}">${r.label}</span>`;
     for (let k = 0; k < STEPS; k++) {
       let v = s.stepByte(i, k, r.key);
@@ -393,7 +408,7 @@ const steps = $('steps');
 steps.addEventListener('change', (e) => {
   const t = e.target;
   if (t.tagName !== 'INPUT') return;
-  const key = +t.dataset.key, r = STEP_ROWS.find((x) => x.key === key);
+  const key = +t.dataset.key, r = stepRow(app.ins, key);
   const v = parseInt(t.value, 10);
   if (Number.isNaN(v)) { renderSteps(); return; }
   // the box is updated where it is (a redraw now would replace the box and
@@ -408,7 +423,7 @@ steps.addEventListener('wheel', (e) => {
   const t = e.target;
   if (t.tagName !== 'INPUT') return;
   e.preventDefault();
-  const key = +t.dataset.key, r = STEP_ROWS.find((x) => x.key === key);
+  const key = +t.dataset.key, r = stepRow(app.ins, key);
   const v = clamp(+t.value + (e.deltaY < 0 ? 1 : -1), r.min, r.max);
   t.value = v;
   insEdit(() => { app.song.setStepByte(app.ins, +t.dataset.step, key, v); }, false);

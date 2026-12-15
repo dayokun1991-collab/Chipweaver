@@ -14,7 +14,7 @@ export const MSX = {
   // the sound chips: their voices, and the instruments they play
   // (instrument ids: a chip's bank starts after `bank`, `count` of them)
   chips: {
-    psg: { label: 'PSG', name: 'MSX PSG (AY-3-8910)', voices: [0, 1, 2], bank: 0, count: NINS - 1 },
+    psg: { label: 'PSG', name: 'MSX PSG (AY-3-8910)', voices: [0, 1, 2], bank: 0, count: NINS - 1, env: true, knobs: true, samples: true },
     scc: {
       label: 'SCC', name: 'Konami SCC', voices: [3, 4, 5, 6, 7], bank: SCCINS, count: NINS - 1, optional: true,
       // wavetable instruments (a waveform per step); step flags: tone, fine pitch

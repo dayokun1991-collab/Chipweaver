@@ -326,8 +326,17 @@ progress { width: 100%; }
 .ins-list button.scc b { font-style: italic; }
 
 .instr.scc .psg-only, .instr:not(.scc) .scc-only, .instr.scc .ins-ui { display: none !important; }
+.instr.no-env .env-only, .instr.no-smp .smp-only, .instr.no-knobs .ins-ui, .instr:not(.fm) .fm-only { display: none !important; }
 .wave-edit canvas { display: block; width: 100%; max-width: 512px; aspect-ratio: 4 / 1; background: var(--bg2, #111); border-radius: 4px; cursor: crosshair; touch-action: none; }
 .wave-edit .fields { align-items: flex-end; }
+.fm-edit .fields { align-items: flex-end; }
+.fm-ops { border-collapse: collapse; font-size: 12px; margin: 4px 0; }
+.fm-ops th, .fm-ops td { padding: 2px 4px; text-align: center; }
+.fm-ops th[scope=row] { text-align: right; font-weight: normal; opacity: .8; }
+.fm-ops input[type=number] { width: 4.2em; }
+.fm-ops select { max-width: 8em; }
+.fm-ops td.car { background: color-mix(in srgb, currentColor 8%, transparent); }
+.fm-edit:not(.opll) .fm-rom { display: none; }
 .ins-bank[hidden] { display: none; }
 
 /* a tool the song's system doesn't have (systems/*.js features) */

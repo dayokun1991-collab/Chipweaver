@@ -1,5 +1,5 @@
 // Tracker window: the cartridge's pattern editor, with the same keys.
-import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
+import { noteName, NOTE_OFF, ROWS, clamp } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
@@ -253,7 +253,7 @@ function shiftTrack(dir) {
 
 function copy(whole, cut) {
   const p = app.pat;
-  if (whole) app.clipPattern = PAT_AREAS.map(([b, z]) => app.song.data.slice(b + p * z, b + (p + 1) * z));
+  if (whole) app.clipPattern = app.song.patAreas.map(([b, z]) => app.song.data.slice(b + p * z, b + (p + 1) * z));
   else app.clipTrack = Array.from({ length: ROWS }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) }));
   if (cut) {
     edit(() => {
@@ -268,7 +268,7 @@ function paste(whole) {
   const p = app.pat;
   if (whole ? !app.clipPattern : !app.clipTrack) { showStatus('Nothing copied yet'); return; }
   edit(() => {
-    if (whole) PAT_AREAS.forEach(([b, z], k) => app.song.data.set(app.clipPattern[k], b + p * z));
+    if (whole) app.song.patAreas.forEach(([b, z], k) => { if (app.clipPattern[k]?.length === z) app.song.data.set(app.clipPattern[k], b + p * z); });
     else app.clipTrack.forEach((c, r) => { app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
   });
   showStatus('Pasted');

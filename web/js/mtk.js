@@ -40,6 +40,12 @@ export const SMPDATA = SMPBASE + NSMP * 2;
 export const TOTAL = SMPDATA + NSMP * (SMPMAX / 2);
 // the per-pattern areas: what copying or clearing a pattern must touch
 export const PAT_AREAS = [[PATBASE, PATSIZE], [FX2BASE, FX2SIZE], [SCCPBASE, SCCPSIZE]];
+// systems with more than 8 voices (systems/common): voices 9-16 in an extra
+// pattern area after the samples ("XPAT" chunk in the file)
+export const NXV = 8, XROW = NXV * 4, XPSIZE = ROWS * XROW;
+export const XPBASE = TOTAL;
+export const XTOTAL = XPBASE + MAXPAT * XPSIZE;
+export const XPAT_AREAS = [...PAT_AREAS, [XPBASE, XPSIZE]];
 
 // instrument offsets
 export const I_LEN = 0, I_LOOP = 1, I_SPEED = 2, I_SHAPE = 3, I_EMODE = 4,
@@ -59,12 +65,16 @@ export function noteName(n) {
 }
 
 export class Song {
+  // (a system with more voices has a larger song: static SIZE, patAreas)
+  static SIZE = TOTAL;
   constructor(bytes) {
-    this.data = new Uint8Array(TOTAL);
-    if (bytes) this.data.set(bytes.subarray(0, TOTAL));
+    const size = this.constructor.SIZE;
+    this.data = new Uint8Array(size);
+    if (bytes) this.data.set(bytes.subarray(0, size));
   }
+  get patAreas() { return this.data.length > TOTAL ? XPAT_AREAS : PAT_AREAS; }
 
-  clone() { return new Song(this.data); }
+  clone() { return new this.constructor(this.data); }
 
   // ---- settings ----
   get speed() { return this.data[S_SPEED]; }
@@ -137,7 +147,7 @@ export class Song {
   }
 
   patternEmpty(p) {
-    for (const [base, size] of PAT_AREAS) {
+    for (const [base, size] of this.patAreas) {
       const o = base + p * size;
       for (let i = 0; i < size; i++) if (this.data[o + i]) return false;
     }
@@ -222,10 +232,10 @@ export class Song {
   }
 
   copyPattern(from, to) {
-    for (const [b, z] of PAT_AREAS) this.data.copyWithin(b + to * z, b + from * z, b + (from + 1) * z);
+    for (const [b, z] of this.patAreas) this.data.copyWithin(b + to * z, b + from * z, b + (from + 1) * z);
   }
   clearPattern(p) {
-    for (const [b, z] of PAT_AREAS) this.data.fill(0, b + p * z, b + (p + 1) * z);
+    for (const [b, z] of this.patAreas) this.data.fill(0, b + p * z, b + (p + 1) * z);
   }
 
   // highest pattern in use + 1 (what a save stores), like the tracker
@@ -239,8 +249,8 @@ export class Song {
   // a copy holding only the patterns the playlist plays, numbered 0, 1, 2…
   // in order of first use (same sound, smallest file)
   compacted() {
-    const out = new Song(this.data.subarray(0, SONGBLK)), map = new Map();
-    out.data.set(this.data.subarray(SCCIBASE), SCCIBASE);      // SCC instruments, waves, samples
+    const out = new this.constructor(this.data.subarray(0, SONGBLK)), map = new Map();
+    out.data.set(this.data.subarray(SCCIBASE, TOTAL), SCCIBASE);   // SCC instruments, waves, samples
     for (let i = 0; i < this.length; i++) {
       const p = this.order(i);
       if (!map.has(p)) { map.set(p, map.size); out.copyFrom(this, p, map.get(p)); }
@@ -250,7 +260,7 @@ export class Song {
   }
 
   copyFrom(other, from, to) {
-    for (const [b, z] of PAT_AREAS) this.data.set(other.data.subarray(b + from * z, b + (from + 1) * z), b + to * z);
+    for (const [b, z] of this.patAreas) this.data.set(other.data.subarray(b + from * z, b + (from + 1) * z), b + to * z);
   }
 
   // ---- instruments ----
@@ -312,6 +322,7 @@ export class Song {
       out.push({ id: 'SCCW', data: d.slice(SCCWBASE, SCCWBASE + NWAVES * WAVESZ) });
     }
     if (pats) out.push({ id: 'SCCP', data: d.slice(SCCPBASE, SCCPBASE + n * SCCPSIZE) });
+    if (d.length > TOTAL && any(XPBASE, XPBASE + n * XPSIZE)) out.push({ id: 'XPAT', data: d.slice(XPBASE, XPBASE + n * XPSIZE) });
     // samples: count, then per sample its length (2 bytes) and 4-bit data, 2 per byte
     let last = 0;
     for (let k = 1; k < NSMP; k++) if (this.sampleLength(k)) last = k;
@@ -367,7 +378,7 @@ export class Song {
     if (b[6] !== 1) throw new Error('Unsupported .MTK version ' + b[6]);
     const n = b[7];
     if (n < 1 || n > MAXPAT || b.length < 8 + SONGBLK + n * PATSIZE) throw new Error('The .MTK file is damaged');
-    const s = new Song();
+    const s = new this();
     s.data.set(b.subarray(8, 8 + SONGBLK + n * PATSIZE));
     readExt(s, b, 8 + SONGBLK + n * PATSIZE, n);
     // same safety fixes the tracker applies after loading
@@ -401,6 +412,7 @@ function readExt(s, b, o, n) {
     else if (id === 'SCCI') d.set(c.subarray(0, Math.min(L, NINS * INSSZ)), SCCIBASE);
     else if (id === 'SCCW') d.set(c.subarray(0, Math.min(L, NWAVES * WAVESZ)), SCCWBASE);
     else if (id === 'SCCP') d.set(c.subarray(0, Math.min(L, n * SCCPSIZE)), SCCPBASE);
+    else if (id === 'XPAT' && d.length > TOTAL) d.set(c.subarray(0, Math.min(L, n * XPSIZE)), XPBASE);
     else if (id === 'SMPL') {
       let q = 1;
       for (let k = 1; k <= Math.min(c[0], NSMP - 1) && q + 2 <= L; k++) {
