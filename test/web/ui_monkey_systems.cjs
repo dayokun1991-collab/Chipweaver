@@ -109,8 +109,8 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
       const p = window.T.audio.createPlayer(sys.id, 32000, app.song.data.slice(), sys.rates[0].hz);
       p.playSong(0, 0);
       const L = new Float32Array(128), Rr = new Float32Array(128); let ok = true;
-      for (let i = 0; i < 32000 * 8 / 128 && ok; i++) { p.process(L, 128, Rr); for (let j = 0; j < 128; j++) if (!Number.isFinite(L[j]) || !Number.isFinite(Rr[j]) || Math.abs(L[j]) > 10 || Math.abs(Rr[j]) > 10) { ok = `bad sample ${L[j]} ${Rr[j]} at block ${i}`; break; } }
-      return ok;   // (before the limiter: six loud voices at 150% can pass 1)
+      for (let i = 0; i < 32000 * 8 / 128 && ok === true; i++) { L.fill(0); Rr.fill(0); p.process(L, 128, Rr); for (let j = 0; j < 128; j++) if (!Number.isFinite(L[j]) || !Number.isFinite(Rr[j]) || Math.abs(L[j]) > 4 || Math.abs(Rr[j]) > 4) { ok = `bad sample ${L[j]} ${Rr[j]} at block ${i}`; break; } }
+      return ok;   // (some players add into the buffer: cleared for each block; before the limiter, loud chords can pass 1)
     });
     check(`${id}: the edited song renders to valid audio`, audio === true, audio);
     await ev(() => { const c = window.T.core; let k = 0; while (window.msxtrack.app.undo.length && k++ < 5000) c.undoRedo(false); });
