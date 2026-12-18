@@ -1,4 +1,4 @@
-// End-to-end test of MSXTRACK Studio (the web version) in headless Chromium.
+// End-to-end test of Polychip (the web version) in headless Chromium.
 // usage: node test/web/ui_smoke.cjs http://localhost:8765/ <download dir>
 const { chromium } = require('playwright');
 const fs = require('fs');

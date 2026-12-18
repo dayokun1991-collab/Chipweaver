@@ -1,4 +1,4 @@
-MSXTRACK Studio - third-party licenses
+Polychip - third-party licenses
 ======================================
 
 lamejs 1.2.1 (https://github.com/zhuker/lamejs), the MP3 encoder used by

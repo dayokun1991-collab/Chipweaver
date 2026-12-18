@@ -176,7 +176,7 @@ export function makeDriverVgm(songData, { Engine, Driver, fps, hz = 60, header, 
     total += n;
   }
   cmd.push(0x66);
-  const tag = gd3({ title, date, system, notes: 'Made with MSXTRACK Studio' });
+  const tag = gd3({ title, date, system, notes: 'Made with Polychip' });
   const head = 0x100, size = head + cmd.length + tag.length;
   const out = new Uint8Array(size), v = new DataView(out.buffer);
   out.set([0x56, 0x67, 0x6d, 0x20], 0);              // "Vgm "

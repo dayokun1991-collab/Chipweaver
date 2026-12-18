@@ -53,6 +53,8 @@ export const MSXMUSIC = makeSystem({
   id: 'msxmusic',
   name: 'MSX-MUSIC',
   title: 'MSX-MUSIC – PSG and YM2413 (OPLL) FM',
+  about: 'The same PSG (voices A–C), plus the Yamaha YM2413 FM chip of the FM-PAC cartridge or an MSX2+ (voices D–L: nine FM voices, '
+    + 'with 15 built-in sounds and one sound of your own at a time). Softer FM sound: organs, pianos, brass. Saved as .FMK; exported as VGM.',
   chips: {
     psg: { label: 'PSG', name: 'MSX PSG (AY-3-8910)', voices: [0, 1, 2], bank: 0, count: NINS - 1, env: true, knobs: true },
     fm: fmChip({ label: 'FM', name: 'YM2413 (OPLL)', voices: [3, 4, 5, 6, 7, 8, 9, 10, 11], bank: SCCINS, count: NINS - 1, fm: 'opll' }),

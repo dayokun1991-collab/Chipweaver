@@ -1,8 +1,8 @@
 {
   "name": "msxtrack-studio",
-  "productName": "MSXTRACK Studio",
+  "productName": "Polychip",
   "version": "0.1.0",
-  "description": "MSXTRACK Studio: a chiptune music tracker for 11 systems: MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST",
+  "description": "Polychip: a chiptune music tracker for 11 systems: MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST",
   "repository": {
     "type": "git",
     "url": "https://github.com/dayokun1991-collab/msxtrack.git"
@@ -24,7 +24,7 @@
   },
   "build": {
     "appId": "com.msxtrack.studio",
-    "productName": "MSXTRACK Studio",
+    "productName": "Polychip",
     "directories": {
       "output": "dist"
     },
@@ -45,70 +45,70 @@
       {
         "ext": "ptk",
         "name": "PC Engine song",
-        "description": "PC Engine song (MSXTRACK Studio)",
+        "description": "PC Engine song (Polychip)",
         "mimeType": "application/x-msxtrack-pce",
         "role": "Editor"
       },
       {
         "ext": "fmk",
         "name": "MSX-MUSIC song",
-        "description": "MSX-MUSIC song (MSXTRACK Studio)",
+        "description": "MSX-MUSIC song (Polychip)",
         "mimeType": "application/x-msxtrack-msxmusic",
         "role": "Editor"
       },
       {
         "ext": "ntk",
         "name": "NES song",
-        "description": "NES song (MSXTRACK Studio)",
+        "description": "NES song (Polychip)",
         "mimeType": "application/x-msxtrack-nes",
         "role": "Editor"
       },
       {
         "ext": "gtk",
         "name": "Game Boy song",
-        "description": "Game Boy song (MSXTRACK Studio)",
+        "description": "Game Boy song (Polychip)",
         "mimeType": "application/x-msxtrack-gb",
         "role": "Editor"
       },
       {
         "ext": "stk",
         "name": "Master System song",
-        "description": "Master System song (MSXTRACK Studio)",
+        "description": "Master System song (Polychip)",
         "mimeType": "application/x-msxtrack-sms",
         "role": "Editor"
       },
       {
         "ext": "mdk",
         "name": "Mega Drive song",
-        "description": "Mega Drive song (MSXTRACK Studio)",
+        "description": "Mega Drive song (Polychip)",
         "mimeType": "application/x-msxtrack-genesis",
         "role": "Editor"
       },
       {
         "ext": "sbk",
         "name": "Sound Blaster song",
-        "description": "Sound Blaster song (MSXTRACK Studio)",
+        "description": "Sound Blaster song (Polychip)",
         "mimeType": "application/x-msxtrack-soundblaster",
         "role": "Editor"
       },
       {
         "ext": "ztk",
         "name": "ZX Spectrum song",
-        "description": "ZX Spectrum song (MSXTRACK Studio)",
+        "description": "ZX Spectrum song (Polychip)",
         "mimeType": "application/x-msxtrack-zx",
         "role": "Editor"
       },
       {
         "ext": "ctk",
         "name": "Amstrad CPC song",
-        "description": "Amstrad CPC song (MSXTRACK Studio)",
+        "description": "Amstrad CPC song (Polychip)",
         "mimeType": "application/x-msxtrack-cpc",
         "role": "Editor"
       },
       {
         "ext": "atk",
         "name": "Atari ST song",
-        "description": "Atari ST song (MSXTRACK Studio)",
+        "description": "Atari ST song (Polychip)",
         "mimeType": "application/x-msxtrack-atarist",
         "role": "Editor"
       },
@@ -195,10 +195,10 @@
     "appImage": {
       "executableArgs": []
     },
-    "copyright": "Copyright \u00a9 2026 MSXTRACK Studio"
+    "copyright": "Copyright \u00a9 2026 Polychip"
   },
   "desktopName": "msxtrack-studio.desktop",
   "author": {
-    "name": "MSXTRACK Studio"
+    "name": "Polychip"
   }
 }

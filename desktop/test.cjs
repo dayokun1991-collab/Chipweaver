@@ -61,7 +61,7 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   let { app, page, errors } = await launch();
   const ev = (fn, arg) => page.evaluate(fn, arg);
 
-  check('the Studio opens in its own window', (await page.title()).includes('MSXTRACK Studio'), await page.title());
+  check('the Studio opens in its own window', (await page.title()).includes('Polychip'), await page.title());
   check('the page has the desktop bridge', await ev(() => typeof window.msxdesk?.saveFile === 'function'));
   check('the page has no Node access', await ev(() => typeof require === 'undefined' && typeof process === 'undefined'));
 

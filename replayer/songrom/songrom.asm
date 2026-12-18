@@ -1,6 +1,6 @@
 ; ===========================================================================
 ; MSXTRACK song cartridge: plays the .MTK file appended after this code.
-; MSXTRACK Studio (the web version) joins build/songrom.bin with a song and
+; Polychip (the web version) joins build/songrom.bin with a song and
 ; pads it to 16KB or 32KB, so any song can become a cartridge (.ROM).
 ;   SPACE = stop / play again
 ; Build: pasmo --bin songrom.asm songrom.bin  (from this directory)

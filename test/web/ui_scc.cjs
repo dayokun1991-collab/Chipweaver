@@ -1,4 +1,4 @@
-// Browser test of the Konami SCC voices D-H in MSXTRACK Studio: switching
+// Browser test of the Konami SCC voices D-H in Polychip: switching
 // them on, the tracker, SCC instruments and waveforms, rack, piano roll,
 // mixer, playback and the exports.
 // usage: node test/web/ui_scc.cjs http://localhost:8765/

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts MSXTRACK Studio from an unpacked folder (Steam, a zip, linux-unpacked).
+# Starts Polychip from an unpacked folder (Steam, a zip, linux-unpacked).
 # Chromium's sandbox needs either unprivileged user namespaces or a SUID-root
 # chrome-sandbox. A Steam depot can't ship a SUID file, so when neither is
 # available, or it is run as root, the program is started with --no-sandbox

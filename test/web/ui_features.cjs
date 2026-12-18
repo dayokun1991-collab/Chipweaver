@@ -1,4 +1,4 @@
-// Browser test of the newer MSXTRACK Studio features: MIDI (keyboard
+// Browser test of the newer Polychip features: MIDI (keyboard
 // input, .mid import and export), the instrument library, piano roll
 // editing tools and the sound effect tester.
 // usage: node test/web/ui_features.cjs http://localhost:8765/ <download dir>

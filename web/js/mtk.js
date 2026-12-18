@@ -20,7 +20,7 @@ export const SONGBLK = 1696;
 export const PATBASE = SONGBLK;
 export const BASE_TOTAL = SONGBLK + MAXPAT * PATSIZE;   // what the MSX tracker holds
 
-// ---- extensions (MSXTRACK Studio and the MTKPLAY replayer) ----
+// ---- extensions (Polychip and the MTKPLAY replayer) ----
 // stored in the .MTK file after the patterns, in an "MTKX" trailer that the
 // cartridge tracker ignores. In memory they follow the patterns:
 export const S_GROOVE = 20;                 // song block: groove length 0-8, then ticks per row

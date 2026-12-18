@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests for MSXTRACK Web:
+# Tests for Polychip:
 #  1. the JavaScript engine writes exactly the same PSG registers as the
 #     Z80 tracker (reference logs recorded in openMSX)
 #  2. the app in headless Chromium (needs Node's "playwright" package)

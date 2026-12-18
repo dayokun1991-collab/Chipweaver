@@ -1,4 +1,4 @@
-// Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
+// Shared state, audio, undo and storage for all the windows of Polychip.
 import { clamp, MAXPAT, SCCINS, I_SHAPE } from './mtk.js';
 import { sccDefaults } from './sccdefaults.js';
 import { DEFAULT_SYSTEM, systemById, SYSTEMS, systemOfFile, SONG_EXTS } from './systems/index.js';
@@ -379,7 +379,7 @@ export function loadSong(song, label, rack = null, opts = {}) {
 export function updateTitle() {
   const file = fileName(app.filePath);
   const name = file || app.song.name.trim() || 'Untitled';
-  document.title = `${app.saved ? '' : '• '}${name} – MSXTRACK Studio`;
+  document.title = `${app.saved ? '' : '• '}${name} – Polychip`;
 }
 
 // the system a song file opens in: the one it is for, except an MSX song

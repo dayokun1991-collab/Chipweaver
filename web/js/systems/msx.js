@@ -11,6 +11,9 @@ export const MSX = {
   id: 'msx',
   name: 'MSX',
   title: 'MSX – AY-3-8910 PSG and Konami SCC',
+  // (shown on hover in the system picker: how it differs from MSX-MUSIC)
+  about: 'The MSX\'s own PSG (voices A–C: square waves, noise and a hardware envelope), plus a Konami SCC cartridge (voices D–H: waveforms you draw). '
+    + 'The Konami game sound (Nemesis 2, Space Manbow). Saved as .MTK: plays on a real MSX with the MSXTRACK cartridge and replayer.',
   // the sound chips: their voices, and the instruments they play
   // (instrument ids: a chip's bank starts after `bank`, `count` of them)
   chips: {

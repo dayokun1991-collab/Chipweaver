@@ -1,4 +1,4 @@
-// MSXTRACK Studio: an FL Studio-style editor for MSX music.
+// Polychip: an FL Studio-style editor for MSX music.
 import { MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
 import { renderSong, toWav, toMp3, MAX_SECONDS } from './export.js';
@@ -256,8 +256,11 @@ $('volume').oninput = (e) => { audio.volume = e.target.value / 100; audio.send({
 // the system picker: another system starts a new song for it
 function showSystem() {
   const sel = $('system');
-  if (!sel.options.length) sel.innerHTML = SYSTEMS.map((s) => `<option value="${s.id}" title="${s.title}">${s.name}</option>`).join('');
+  // (on hover: what the system is; MSX and MSX-MUSIC also say how they differ)
+  const hover = (s) => (s.about ? `${s.title}\n\n${s.about}` : s.title).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  if (!sel.options.length) sel.innerHTML = SYSTEMS.map((s) => `<option value="${s.id}" title="${hover(s)}">${s.name}</option>`).join('');
   sel.value = app.system.id;
+  sel.title = app.system.about ? `${app.system.title}\n\n${app.system.about}` : `${app.system.title}: the song's system (choose another to start a song for it)`;
   sel.disabled = SYSTEMS.length < 2;
   // the tools only some systems have
   document.querySelectorAll('[data-feature]').forEach((el) => el.classList.toggle('no-feature', !feature(el.dataset.feature)));

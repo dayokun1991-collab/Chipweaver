@@ -1,4 +1,4 @@
-// Browser test of the PC Engine system in MSXTRACK Studio: choosing it, its
+// Browser test of the PC Engine system in Polychip: choosing it, its
 // six voices in every window, its instruments (wavetable, noise on E and F),
 // playback, saving and opening .PTK files, reloads, the exports, and going
 // back to the MSX.

@@ -1,4 +1,4 @@
-// Builds song cartridges the way MSXTRACK Studio's .ROM export does, for
+// Builds song cartridges the way Polychip's .ROM export does, for
 // test/rom.tcl: out/small.rom (the demo) and out/big.rom (30 patterns, so
 // the song runs past 8000h), plus the matching compacted .MTK files.
 // usage: node test/make_test_roms.mjs <out dir>
