@@ -4,7 +4,7 @@ import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP, I_LEN, I_LOOP, I_SP
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, systemForFile, previewVoice, previewNote, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf, insCss,
+  loadSong, fetchSong, systemForFile, feature, previewVoice, previewNote, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc, insChip, insBank, firstVoiceOf, insCss,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -153,19 +153,28 @@ $('pat-list').addEventListener('click', (e) => {
   renderAll();
 });
 
-document.querySelector('.songs-list').addEventListener('click', async (e) => {
+// the example songs: the system's demo, its own songs (tools/make_songs.mjs)
+// and, where MSX songs play, the two MSX songs
+const MSX_SONGS = [['neon_run.mtk', 'Neon Run'], ['pixel_sunrise.mtk', 'Pixel Sunrise']];
+function renderSongs() {
+  const own = app.system.songs || [];
+  $('songs-list').innerHTML = '<button data-song="" title="The demo song of this system">Demo tune</button>'
+    + own.map(([file, title, about]) => `<button data-song="${esc(file)}" title="${esc(about)}">${esc(title)}</button>`).join('')
+    + (feature('msxsongs') ? MSX_SONGS.map(([file, title]) => `<button data-song="${file}" data-msx="1" title="An MSX song">${title}</button>`).join('') : '');
+}
+$('songs-list').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b || !await confirmDiscard()) return;
-  // Demo tune: this system's own demo; the others are MSX songs (on another
-  // system they switch to the MSX, and the status says so)
-  // (the same rule as Open: in the AY machines an MSX song without SCC stays)
+  // Demo tune: this system's own demo; the MSX songs on another system
+  // switch to the MSX, and the status says so (the same rule as Open: in the
+  // AY machines an MSX song without SCC stays)
   const own = !b.dataset.song;
   try {
     if (own) { loadSong(await fetchSong(app.system.demo), `${b.textContent} loaded`); return; }
     const r = await fetch(new URL(`../../songs/${b.dataset.song}`, import.meta.url));
     if (!r.ok) throw new Error(`Could not load ${b.dataset.song}`);
-    const bytes = new Uint8Array(await r.arrayBuffer()), system = systemForFile(bytes) || MSX;
-    loadSong(system.songFromFile(bytes), `${b.textContent} loaded${system !== app.system ? ' (an MSX song: the system is now MSX)' : ''}`, null, { system });
+    const bytes = new Uint8Array(await r.arrayBuffer()), system = systemForFile(bytes, b.dataset.song) || MSX;
+    loadSong(system.songFromFile(bytes), `${b.textContent} loaded${system !== app.system ? ` (${/^(A|E|I|O|U|MSX|NES)/.test(system.name) ? 'an' : 'a'} ${system.name} song: the system is now ${system.name})` : ''}`, null, { system });
   } catch (err) { showStatus(err.message); }
 });
 
@@ -323,4 +332,5 @@ export function loadLibraryFile(buf, fileName) {
   return lib.fileSounds.length;
 }
 
-registerView({ render, onSongChanged: renderInfo, onInsChanged: () => { renderInsList(); renderLibrary(); } });
+renderSongs();
+registerView({ render, onSystem: renderSongs, onSongChanged: renderInfo, onInsChanged: () => { renderInsList(); renderLibrary(); } });

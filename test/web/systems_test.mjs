@@ -29,7 +29,9 @@ for (const sys of SYSTEMS) {
   for (let v = 0; v < sys.maxVoices; v++) check([5, 8].includes(sys.lastColumn(v)), t(`voice ${v}: 1 or 2 effect columns`));
   // its tools: each one the page can hide
   const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
-  for (const f of Object.keys(sys.features || {})) check(html.includes(`data-feature="${f}"`), t(`feature ${f} is in the page`));
+  // (or the code that draws the part of the page it hides asks for it)
+  const browser = readFileSync(new URL('../../web/js/views/browser.js', import.meta.url), 'utf8');
+  for (const f of Object.keys(sys.features || {})) check(html.includes(`data-feature="${f}"`) || browser.includes(`feature('${f}')`), t(`feature ${f} is in the page`));
   // the chips: their voices cover every voice once, their instruments come back to them
   const seen = [];
   for (const [id, chip] of Object.entries(sys.chips)) {

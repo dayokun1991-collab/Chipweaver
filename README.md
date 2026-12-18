@@ -412,8 +412,8 @@ the audio worklet and the exporter drive). The tracker, channel rack, piano
 roll, mixer and playlist ask the system instead of assuming the MSX; the MSX's
 own tools (the sound effect tester, the sound library, sample drums, SCC
 waveforms, the cartridge `.ROM` export) stay with the MSX, and are hidden for
-a system without them (`data-feature` in `index.html`). The example songs and
-MIDI import make MSX songs. The contract is
+a system without them (`data-feature` in `index.html`). MIDI import makes
+MSX songs. The contract is
 documented in `web/js/systems/index.js` and `web/js/systems/audio.js`.
 
 **PC Engine** (TurboGrafx-16): the HuC6280's six voices, A–F. Every voice
@@ -442,6 +442,28 @@ chips' register writes. Those writes feed both the sound chip emulations
 plays what you hear. Each system has a demo song (`web/songs/demo.*`, made
 by `tools/make_demos.mjs`) and starting instruments; the step byte row of an
 instrument is named after what it does on the chip (DTY, NOI, SND, WAV).
+
+**Example songs.** Besides its demo, every system has two example songs of
+its own (the browser's *Example songs*; hover over one to see what it
+shows), each written to use what that system's chips do:
+
+| System | Songs | What they show |
+|---|---|---|
+| MSX | SCC Cavern, Buzz Parade | SCC waveforms, envelope buzz bass, sample drums; the PSG alone, with envelope, arpeggio, vibrato and portamento effects |
+| MSX-MUSIC | Velvet Lounge, Turbo Circuit | the YM2413's built-in instruments; one FM sound of your own with the built-in ones |
+| PC Engine | Hyper Nebula, Paper Lanterns | a lead that changes waveform as it plays, noise drums; a koto-like pluck, wind noise |
+| NES | Fortress Dash, Meadow Hop | duty-cycle movement, triangle bass, metallic noise, DPCM drums; 0xy arpeggios, DPCM cowbell |
+| Game Boy | Link Cable Funk, Rainy Route | the wave voice as slap bass, bends, short-mode noise; a drawn-wave pad, noise rain |
+| Master System | Sky Arena, Coastline | bass from periodic noise following its note; white and periodic noise drums |
+| Mega Drive | Neon Highway, Iron Citadel | 4-operator FM slap bass, brass, e-piano, DAC drums; FM guitar power chords, an orchestra hit |
+| Sound Blaster | Dungeon Crawl, Midnight Office | the OPL3's extra waveforms; vibraphone, sax and e-piano sounds with a swing groove |
+| ZX Spectrum 128 | Speccy Sprint, Lighthouse | one-voice chord arpeggios, buzz bass; the envelope as a triangle pad |
+| Amstrad CPC | Arcade Sunset, Gold Rush | the second effect column, envelope shapes per bar; portamento, chained instruments |
+| Atari ST | Demoscene Rise, Chrome Scroller | digidrums, a buzz bass changing shape on every beat; a sync-buzzer lead |
+
+They are made by `tools/make_songs.mjs` (with `tools/songlib.mjs`, which
+writes patterns as rows of text), and open like any song: change them, save
+them as your own.
 
 | System | Voices | Song file | What the step byte is |
 |---|---|---|---|

@@ -60,6 +60,26 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
     await page.click('#btn-stop').catch(() => {});
     check(`${id}: no errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
   }
+  // every system's example songs: listed when it is chosen, and each opens in it
+  for (const id of ids) {
+    errors.length = 0;
+    await page.selectOption('#system', id);
+    await page.waitForFunction((i) => window.msxtrack.app.system.id === i, id);
+    await page.evaluate(() => { document.querySelector('#songs-list').closest('details').open = true; });
+    const songs = await page.evaluate(() => window.msxtrack.app.system.songs.map(([f, t]) => [f, t]));
+    const shown = await page.$$eval('#songs-list button', (b) => b.map((x) => x.textContent));
+    check(`${id}: its ${songs.length} example songs are listed`, songs.length >= 2 && songs.every(([, t]) => shown.includes(t)), shown.join(', '));
+    for (const [file, title] of songs) {
+      await page.click(`#songs-list [data-song="${file}"]`);
+      await page.waitForFunction((t) => (document.querySelector('#status')?.textContent || '').includes(`${t} loaded`), title, { timeout: 5000 }).catch(() => {});
+      const st = await page.evaluate(() => ({ sys: window.msxtrack.app.system.id, notes: window.msxtrack.app.song.usedPatterns?.().length ?? 1 }));
+      check(`${id}: ${title} opens, still on ${id}`, st.sys === id && st.notes > 0, JSON.stringify(st));
+    }
+    await page.click('#btn-play').catch(() => {});
+    await page.waitForTimeout(400);
+    await page.click('#btn-stop').catch(() => {});
+    check(`${id}: its songs open and play without errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
+  }
   await page.selectOption('#system', 'msx');
   await page.waitForFunction(() => window.msxtrack.app.system.id === 'msx');
   check('back to the MSX: its SCC bank tab is hidden while the SCC is off', !(await page.evaluate(() => window.msxtrack.app.scc)) ? await page.isHidden('#ins-bank') : true);
