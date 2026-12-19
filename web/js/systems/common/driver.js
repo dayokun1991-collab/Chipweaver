@@ -136,7 +136,9 @@ export class VPlayer extends MsxPlayer {
 //   header(view): sets the chips' clocks; system: the name in the tag
 export function makeDriverVgm(songData, { Engine, Driver, fps, hz = 60, header, system, title = '', date = '', mixer = null }) {
   // where the loop starts (a first pass), then the writes
-  const probe = playFrames(songData, { engine: new Engine(songData.slice()), snap: () => 0 });
+  // (the voices' state at a row, for the loop: what they play, not how many notes they started)
+  const state = (en) => en.voices().map((v) => (v.active ? `${v.per},${v.vol},${v.env | 0},${v.tone},${v.noise},${v.byte},${v.note},${v.smp}` : '-')).join(';');
+  const probe = playFrames(songData, { engine: new Engine(songData.slice()), snap: () => 0, state });
   const e = new Engine(songData.slice()), drv = new Driver();
   drv.hz = hz;
   if (mixer) drv.pan = mixer.pan.slice();

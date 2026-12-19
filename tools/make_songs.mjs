@@ -487,7 +487,7 @@ const sine = (x) => Math.sin(2 * Math.PI * x);
   b.fm(22, { alg: 5, fb: 4, ops: [op(1, 22, 31, 6, 3, 3, 7), op(2, 12, 31, 6, 3, 3, 7), op(3, 18, 31, 7, 4, 4, 7, { dt: 2 }), op(1, 10, 31, 6, 3, 3, 7, { dt: 6 })] });   // stab
   b.instrument('bass', S(1), 'SLAPBASS', [[15, 0, 0, 20, T]]);
   b.instrument('brass', S(2), 'BRASS', [[15, 0, 0, 21, T], [15, 0, 0, 21, T], [15, 0, 0, 21, T], [15, 0, 3, 21, T | FP], [15, 0, 0, 21, T | FP], [15, 0, -3, 21, T | FP], [15, 0, 0, 21, T | FP]], { speed: 3, loop: 3 });
-  b.instrument('stab', S(3), 'FM STAB', [[14, 0, 0, 22, T], [11, 0, 0, 22, T], [8, 0, 0, 22, T], [0, 0, 0, 0, 0]], { speed: 2 });
+  b.instrument('stab', S(3), 'FM STAB', [[15, 0, 0, 22, T], [15, 0, 0, 22, T], [13, 0, 0, 22, T], [10, 0, 0, 22, T], [0, 0, 0, 0, 0]], { speed: 2 });
   b.instrument('arp', 2, 'ARP MIN', [[10, 0, 0, 0, T], [10, 3, 0, 0, T], [10, 7, 0, 0, T], [9, 12, 0, 0, T]], { loop: 0 });
   b.instrument('arpM', 3, 'ARP MAJ', [[10, 0, 0, 0, T], [10, 4, 0, 0, T], [10, 7, 0, 0, T], [9, 12, 0, 0, T]], { loop: 0 });
   b.instrument('buzz', 4, 'BUZZ', [[14, 0, 0, 0, T | E]], { shape: 10, emode: 2 });
@@ -535,10 +535,10 @@ const sine = (x) => Math.sin(2 * Math.PI * x);
   const b = newSong('neogeo', { name: 'MOONLIT DOJO', speed: 6, groove: [7, 5] });
   b.fm(20, { alg: 4, fb: 5, ops: [op(7, 34, 31, 12, 6, 6, 6), op(1, 6, 31, 9, 5, 7, 6), op(3, 40, 31, 14, 7, 7, 6, { dt: 2 }), op(1, 14, 31, 8, 5, 7, 6, { dt: 6 })] });   // koto
   b.fm(21, { alg: 0, fb: 3, ops: [op(1, 34, 31, 8, 3, 3, 7), op(1, 40, 31, 8, 3, 3, 7), op(2, 36, 31, 6, 3, 3, 7), op(1, 2, 31, 5, 3, 2, 8)] });     // wood bass
-  b.instrument('koto', S(1), 'KOTO', [[14, 0, 0, 20, T]]);
+  b.instrument('koto', S(1), 'KOTO', [[15, 0, 0, 20, T]]);
   b.instrument('wbass', S(2), 'WOODBASS', [[15, 0, 0, 21, T]]);
   b.instrument('pad', 1, 'ENV PAD', [[13, 0, 0, 0, T | E]], { shape: 14, emode: 3 });
-  b.instrument('wind', 2, 'WIND', [[3, 0, 0, 12, N], [5, 0, 0, 14, N], [6, 0, 0, 16, N], [5, 0, 0, 14, N], [4, 0, 0, 12, N], [3, 0, 0, 10, N]], { speed: 8, loop: 0 });
+  b.instrument('wind', 2, 'WIND', [[6, 0, 0, 12, N], [8, 0, 0, 14, N], [9, 0, 0, 16, N], [8, 0, 0, 14, N], [7, 0, 0, 12, N], [6, 0, 0, 10, N]], { speed: 8, loop: 0 });
   b.instrument('choir', 15, 'CHOIR', [[13, 0, 0, 0, T], [14, 0, 0, 0, T], [15, 0, 0, 0, T]], { speed: 2, loop: 2, sample: KIT.CHOIR });
   b.instrument('taiko', 8, 'TAIKO', [[15, 0, 0, 0, T]], { sample: KIT.TOM });
   b.instrument('kick', 9, 'KICK', [[14, 0, 0, 0, T]], { sample: KIT.KICK });
@@ -560,7 +560,7 @@ const sine = (x) => Math.sin(2 * Math.PI * x);
     // the koto: broken chords on D
     CH.forEach((c, k) => {
       const root = n(c.replace('m', '')) + 12, third = c.endsWith('m') ? 3 : 4;
-      [0, 7, 12, third + 12, 7, 12].forEach((d, j) => b.s.setCell(p, k * 16 + j * 2 + (j > 2 ? 2 : 0), 3, { note: root + d, ins: b.ins.koto, vol: j ? 11 : null, fx: null, param: 0 }));
+      [0, 7, 12, third + 12, 7, 12].forEach((d, j) => b.s.setCell(p, k * 16 + j * 2 + (j > 2 ? 2 : 0), 3, { note: root + d, ins: b.ins.koto, vol: j ? 13 : null, fx: null, param: 0 }));
     });
   }
   // the choir on N: at its notes' pitch, with vibrato (4xy) and a slide into a note (3xx)

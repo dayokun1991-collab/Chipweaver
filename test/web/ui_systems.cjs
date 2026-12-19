@@ -22,7 +22,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.reload();
   await page.waitForFunction(() => window.msxtrack && window.msxtrack.app.song);
   const ids = await page.$$eval('#system option', (o) => o.map((x) => x.value));
-  check('every system is in the System list', ['msxmusic', 'nes', 'gb', 'sms', 'genesis', 'soundblaster', 'zx', 'cpc', 'atarist'].every((i) => ids.includes(i)), ids.join());
+  check('every system is in the System list', ['msxmusic', 'nes', 'gb', 'sms', 'genesis', 'neogeo', 'soundblaster', 'zx', 'cpc', 'atarist'].every((i) => ids.includes(i)), ids.join());
   for (const id of ids.filter((x) => !['msx', 'pce'].includes(x))) {
     errors.length = 0;
     await page.selectOption('#system', id);

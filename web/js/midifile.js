@@ -101,7 +101,7 @@ export function defaultVoices(groups) {
   // tracks MSXTRACK wrote are named after their voice: "A PLUCK", "D BELL"
   // (from a system with more voices, I-L too: those have no MSX voice, so they
   // are left out at first)
-  if (groups.length && groups.every((g) => /^[A-L] /.test(g.name))) {
+  if (groups.length && groups.every((g) => /^[A-P] /.test(g.name))) {
     for (const g of groups) { const v = 'ABCDEFGH'.indexOf(g.name[0]); if (v >= 0) out[g.key] = v; }
     return out;
   }

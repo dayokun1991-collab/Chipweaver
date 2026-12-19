@@ -3,7 +3,7 @@ import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_S
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
-  insLabel, esc, sharpCanvas, insChip, insBank, voiceIns, firstVoiceOf, insCss, chipLabel, previewVoice, previewNote, keepFocus,
+  insLabel, esc, sharpCanvas, insChip, rememberIns, insBank, voiceIns, firstVoiceOf, insCss, chipLabel, chipRange, previewVoice, previewNote, keepFocus,
 } from '../core.js';
 import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
@@ -35,6 +35,7 @@ const FLAGS = [{ bit: 1, label: 'T', title: 'Tone on' }, { bit: 2, label: 'N', t
 export function setIns(i) {
   const chip = app.system.chips[insChip(i)];
   app.ins = clamp(i, chip.bank + 1, chip.bank + chip.count);
+  rememberIns(app.ins);
   if (isWaveIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
   renderAll();
 }
@@ -292,12 +293,21 @@ function drawSample(k) {
   g.stroke();
 }
 
+// (on the Neo Geo a sample makes an instrument a sample one: a change of chip is told)
+function chipMoved(before) {
+  const now = insChip(app.ins);
+  if (now === before) return '';
+  const name = app.song.insName(app.ins) || `instrument ${insLabel(app.ins)}`;
+  return ` · ${name} is now ${/^[AEIOU]|^[AEFHILMNORSX][A-Z0-9]/.test(chipLabel(now)) ? 'an' : 'a'} ${chipLabel(now)} instrument: it plays on voices ${chipRange(now)}`;
+}
 function setSample(values, label) {
   const k = app.song.insByte(app.ins, I_SHAPE) >> 4;
   if (!k) return;
+  const before = insChip(app.ins);
   edit(() => { app.song.setSample(k, values); });
   emit('onInsChanged');
-  if (label) showStatus(`Sample ${k}: ${label}`);
+  const moved = chipMoved(before);
+  if (label || moved) showStatus(`Sample ${k}: ${label || 'changed'}${moved}`);
 }
 
 let barCur = 0;                        // the volume bar that Tab reaches
@@ -367,9 +377,12 @@ $('ins-len').addEventListener('change', (e) => { const v = typed(e); if (v == nu
 $('ins-speed').addEventListener('change', (e) => { const v = typed(e); if (v == null) { render(); return; } insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(v, 1, 63)); }); });
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));
 $('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 0xf0) | +e.target.value); }));
-$('ins-smp').addEventListener('change', (e) => insEdit(() => {
-  app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 15) | (+e.target.value << 4));
-}));
+$('ins-smp').addEventListener('change', (e) => {
+  const before = insChip(app.ins);
+  insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 15) | (+e.target.value << 4)); });
+  const moved = chipMoved(before);
+  if (moved) showStatus(moved.slice(3));
+});
 $('smp-kit').addEventListener('change', (e) => {
   if (e.target.value === '') return;
   const d = KIT[+e.target.value];

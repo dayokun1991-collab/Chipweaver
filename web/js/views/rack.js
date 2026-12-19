@@ -228,7 +228,8 @@ export function setChannelIns(i, ins, all = false) {
   if (!ch || ch.ins === ins) return;
   if (insChip(ins) !== chipOf(ch.voice)) {
     const c = insChip(ins), l = chipLabel(c);
-    showStatus(`${/^[AEIOU]|^S[A-Z]/.test(l) ? 'An' : 'A'} ${l} instrument plays on ${voiceCss(firstVoiceOf(c)) ? `the ${l} voices` : 'voices'} ${chipRange(c)}: drop it on ${/^[AEIOU]|^S[A-Z]/.test(l) ? 'an' : 'a'} ${l} line or the empty rack`);
+    const an = /^[AEIOU]|^[AEFHILMNORSX][A-Z0-9]/.test(l);           // (an SSG, an FM, an ADPCM; a PSG)
+    showStatus(`${an ? 'An' : 'A'} ${l} instrument plays on ${voiceCss(firstVoiceOf(c)) ? `the ${l} voices` : 'voices'} ${chipRange(c)}: drop it on ${an ? 'an' : 'a'} ${l} line or the empty rack`);
     return;
   }
   const old = ch.ins, v = ch.voice, s = app.song, note = ch.note;

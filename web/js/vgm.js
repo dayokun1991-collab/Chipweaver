@@ -16,15 +16,19 @@ const MAX_FRAMES = 60 * 60 * 90;               // an hour and a half: a 45-minut
 // A groove can make the passes of the loop differ in length (6 4 over an odd
 // number of rows): then the loop is as many passes as it takes to come back
 // to the same groove position, so the VGM repeats exactly what the MSX plays.
-// (engine and snap: another system's engine, and what a frame keeps of it)
-export function playFrames(songData, { engine = null, snap = null } = {}) {
+// (engine and snap: another system's engine, and what a frame keeps of it;
+// state: what its voices hold, as a string. A wrap to a spot played before
+// is the loop only if the voices hold the same there as then: a note held
+// over the song's end makes the first pass differ, and the loop is the
+// second. A song whose state never comes back loops at the first spot.)
+export function playFrames(songData, { engine = null, snap = null, state = null } = {}) {
   const e = engine || new Engine(songData.slice());
   // every row start: its position, row and timing state (groove step,
   // speed). When the song wraps to a spot it has played before in the same
   // state, it goes on exactly as from there: that is the loop. Usually the
   // first time it wraps; with a groove that does not fit, a few passes later.
-  const seen = new Map();
-  let pending = false, wrapped = false, wrapKey = '';
+  const seen = new Map();                       // key: [{ frame, state }]
+  let pending = false, wrapped = false, wrapKey = '', rowKey = null;
   const frames = [];
   const setOrd = e.setOrd.bind(e), processRow = e.processRow.bind(e);
   e.setOrd = (pos) => {
@@ -33,29 +37,32 @@ export function playFrames(songData, { engine = null, snap = null } = {}) {
   };
   e.processRow = () => {
     const key = `${e.ordpos}:${e.row}:${e.grvPos}:${e.grvOff}:${e.speed}`;
-    if (pending) { pending = false; wrapped = true; wrapKey = key; } else if (!seen.has(key)) seen.set(key, frames.length);
+    if (pending) { pending = false; wrapped = true; wrapKey = key; } else if (!seen.has(key)) rowKey = key;
     processRow();
   };
   e.playStart(1, 0, 0);
   const scc = new Song(songData).usesScc();
-  let loopStart = -1, passes = 0;
+  let loopStart = -1, passes = 0, fallback = null;
+  // (a row start: the end of the song if it comes back to one in the same state)
+  const atRow = () => {
+    const st = state ? state(e) : '';
+    if (rowKey !== null) { seen.set(rowKey, [{ frame: frames.length, st }]); rowKey = null; }
+    if (!wrapped) return false;
+    const list = seen.get(wrapKey);
+    if (list) {
+      if (!fallback) fallback = { loopStart: list[0].frame, len: frames.length };
+      const m = list.find((x) => x.st === st);
+      if (m) { loopStart = m.frame; return true; }
+    }
+    if (++passes > 8) return true;               // never the same: no loop point
+    if (list) list.push({ frame: frames.length, st }); else seen.set(wrapKey, [{ frame: frames.length, st }]);
+    return false;
+  };
   while (frames.length < MAX_FRAMES) {
     wrapped = false;
     const trig = e.frame();
-    if (snap) {
-      if (wrapped) {
-        if (seen.has(wrapKey)) { loopStart = seen.get(wrapKey); break; }
-        if (++passes > 8) break;
-        seen.set(wrapKey, frames.length);
-      }
-      frames.push(snap(e));
-      continue;
-    }
-    if (wrapped) {
-      if (seen.has(wrapKey)) { loopStart = seen.get(wrapKey); break; }
-      if (++passes > 8) break;                 // never the same: no loop point
-      seen.set(wrapKey, frames.length);
-    }
+    if (atRow()) break;
+    if (snap) { frames.push(snap(e)); continue; }
     const f = { regs: Uint8Array.from(e.reg.slice(0, 14)), r13: !!trig, burst: e.burst };
     if (scc) {                                  // SCC: 4 waveforms (128 bytes), then 9880h-988Fh
       f.scc = new Uint8Array(144);
@@ -65,6 +72,8 @@ export function playFrames(songData, { engine = null, snap = null } = {}) {
     if (e.burst) f.regs[8 + e.burst.ch] = e.burst.pre;    // the samples follow in the frame
     frames.push(f);
   }
+  // (the state never came back: the loop is where the song came back first)
+  if (loopStart < 0 && fallback) { frames.length = fallback.len; loopStart = fallback.loopStart; }
   // (a song too long to play to its loop here: it all plays once, no loop)
   return { frames, loopStart };
 }

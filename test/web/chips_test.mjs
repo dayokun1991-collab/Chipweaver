@@ -108,6 +108,36 @@ for (const S of SYSTEMS.filter((s) => !['msx', 'pce'].includes(s.id))) {
     if (c === 0x67) { types.add(vgm[i + 2]); i += 7 + (vgm[i + 3] | (vgm[i + 4] << 8) | (vgm[i + 5] << 16)); } else if (c === 0x61) i += 3; else if (c === 0x58 || c === 0x59) i += 3; else i += 1;
   }
   check(types.has(0x82) && types.has(0x83), `neogeo: the VGM has the ADPCM-A and ADPCM-B memories (${[...types].map((x) => x.toString(16))})`);
+  // the driver: a sample starts on the first frame its note is heard, and volume 0 stops it
+  const { NgDriver } = await import('../../web/js/systems/neogeo.js');
+  const song = S.newSong(), drv = new NgDriver();
+  drv.init(song.data);
+  const e = { reg: new Uint8Array(14), envOut: 0, data: song.data };
+  const vs = Array.from({ length: 14 }, () => ({ active: false, mute: false, vol: 0, per: 0, tone: 0, noise: 0, env: false, byte: 0, trig: 0, smp: 0, smpTrig: 0 }));
+  const keyA = (w) => w.filter((x) => x[0] === 0x59 && x[1] === 0).map((x) => x[2]);
+  Object.assign(vs[7], { active: true, vol: 0, smp: 1, smpTrig: 1, trig: 1 });
+  check(keyA(drv.frame(vs, e)).length === 0, 'neogeo: a sample note at volume 0 waits');
+  vs[7].vol = 12;
+  check(keyA(drv.frame(vs, e)).join() === '1', 'neogeo: it starts when its volume goes up');
+  vs[7].vol = 0;
+  check(keyA(drv.frame(vs, e)).join() === String(0x81), 'neogeo: volume 0 stops a playing sample');
+  vs[7].vol = 12; vs[7].smpTrig = 2;
+  drv.frame(vs, e);
+  song.setSample(2, song.getSample(1).slice(0, 100));
+  const w = drv.songChanged(song.data);
+  check(w.some((x) => Array.isArray(x) && x[0] === 0x59 && x[1] === 0 && x[2] === 0x81) && w.some((x) => x.block === 0x82), 'neogeo: new sample memories stop the samples playing');
+  // the chip: no FM channels 1 and 4, no DAC; the lowest ADPCM-A levels are silence
+  const { YM2610 } = await import('../../web/js/systems/chips/ym2610.js');
+  const ym = new YM2610(SR); let fmw = 0;
+  const fw = ym.fm.write.bind(ym.fm); ym.fm.write = (...a) => { fmw++; fw(...a); };
+  for (const [c, a, d] of [[0x58, 0x2a, 0x80], [0x58, 0x2b, 0x80], [0x58, 0x28, 0xf0], [0x58, 0x28, 0xf4], [0x58, 0x30, 1], [0x59, 0xa4, 1], [0x59, 0xb0, 7]]) ym.write(c, a, d);
+  check(fmw === 0, `neogeo: writes to FM channels the YM2610 lacks do nothing (${fmw})`);
+  ym.write(0x58, 0x28, 0xf1);
+  check(fmw === 1, 'neogeo: a write to its FM channel 2 goes through');
+  ym.block({ block: 0x82, start: 0, data: new Uint8Array(512).fill(0x77) });
+  ym.write(0x59, 0x01, 0); ym.write(0x59, 0x08, 0xdf); ym.write(0x59, 0x10, 0); ym.write(0x59, 0x18, 0); ym.write(0x59, 0x20, 1); ym.write(0x59, 0x28, 0); ym.write(0x59, 0x00, 1);
+  const L = new Float32Array(256), R = new Float32Array(256); ym.render(L, R, 0, 256);
+  check(L.every((x) => x === 0), 'neogeo: ADPCM-A at total level 0 is silent');
 }
 console.log(fails ? `RESULT: ${fails} failed` : 'RESULT: chips OK');
 process.exit(fails ? 1 : 0);

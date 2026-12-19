@@ -39,10 +39,33 @@ function sampleAudio(d, k, rate) {
   // (the levels sit around the middle of the PSG's range: centred again)
   let mean = 0; for (const x of src) mean += x / Math.max(1, L);
   for (let i = 0; i < L; i++) src[i] -= mean;
+  // (a sample's last levels fade to the PSG's 0, its lowest level, not its
+  // middle: they go to the middle here, or every sample ends with a thump)
+  const F = Math.min(24, L >> 2), from = L > F ? src[L - F - 1] : 0;
+  for (let i = L - F, k = F; i < L; i++, k--) src[i] = from * k / (F + 1);
   if (rate === SMP_RATE) return src;
   const n = Math.floor(L * rate / SMP_RATE), out = new Float32Array(n);
   for (let i = 0; i < n; i++) { const t = i * SMP_RATE / rate, j = Math.floor(t), f = t - j; out[i] = (src[j] || 0) * (1 - f) + (src[j + 1] || 0) * f; }
   return out;
+}
+// a sample's own key: its length and levels
+function oneKey(d, k) {
+  const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8), base = SMPDATA + k * (SMPMAX / 2);
+  let h = Math.imul(2166136261 ^ L, 16777619);
+  for (let i = base; i < base + (L + 1 >> 1); i++) h = Math.imul(h ^ d[i], 16777619);
+  return `${L}:${h >>> 0}`;
+}
+// (encoded samples, kept: a change to one sample encodes only that one again)
+const encoded = new Map();
+function encodeOnce(d, k, rate, enc) {
+  const key = `${rate}:${oneKey(d, k)}`;
+  let bytes = encoded.get(key);
+  if (!bytes) {
+    bytes = enc(sampleAudio(d, k, rate));
+    if (encoded.size >= 96) encoded.delete(encoded.keys().next().value);
+    encoded.set(key, bytes);
+  }
+  return bytes;
 }
 // the chip's two sample memories from the song's samples: { a, b: { rom, at: [[start, end] | null per sample] } }
 export function sampleRoms(d) {
@@ -52,7 +75,7 @@ export function sampleRoms(d) {
     for (let k = 0; k < NSMP; k++) {
       const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8);
       if (!L) { at.push(null); continue; }
-      const bytes = enc(sampleAudio(d, k, rate));
+      const bytes = encodeOnce(d, k, rate, enc);
       at.push([pos >> 8, ((pos + bytes.length) >> 8) - 1]);      // (in 256-byte units; the end is the last one)
       parts.push(bytes); pos += bytes.length;
     }
@@ -89,11 +112,20 @@ export class NgDriver {
   init(d) {
     return [...this.blocks(d), ...this.opn.init(), [0x58, 7, 0xbf], [0x59, 0x01, 0x3f], [0x59, 0x00, 0xbf], [0x58, 0x10, 0x01], [0x58, 0x10, 0x00]];
   }
-  songChanged(d) { return sampleKey(d) === this.key ? [] : this.blocks(d); }
+  // (new sample memories: the samples playing stop, their places have moved)
+  songChanged(d) {
+    if (sampleKey(d) === this.key) return [];
+    const w = [];
+    for (let j = 0; j < 7; j++) if (this.on[j]) this.stop(w, j, A0 + j === B);
+    return [...w, ...this.blocks(d)];
+  }
   frame(vs, e) {
     const w = [], d = e.data;
     // the SSG: the engine's PSG registers at the chip's clock
     const regs = scaledRegs(e.reg, SSG_CLOCK);
+    // (a step with no tone, noise or envelope is silent, as a sample instrument on A-C:
+    // the chip would hold its output at the level)
+    for (let ch = 0; ch < 3; ch++) if (!vs[ch].tone && !vs[ch].noise && !vs[ch].env) regs[8 + ch] = 0;
     for (let r = 0; r < 13; r++) if (regs[r] !== this.ay[r]) { w.push([0x58, r, regs[r]]); this.ay[r] = regs[r]; }
     if (e.envOut) w.push([0x58, 13, regs[13]]);
     // FM
@@ -105,9 +137,12 @@ export class NgDriver {
     for (let j = 0; j < 7; j++) {
       const v = vs[A0 + j], isB = A0 + j === B, mem = isB ? this.roms.b : this.roms.a, at = mem.at[v.smp];
       const pb = panBits(this.pan[A0 + j]), lr = (pb & 1 ? 0x80 : 0) | (pb & 2 ? 0x40 : 0);
-      const audible = v.active && !v.mute && v.vol > 0;
+      const held = v.active && !v.mute, audible = held && v.vol > 0;
       if (v.smpTrig !== this.trig[j]) {
-        this.trig[j] = v.smpTrig;
+        // a new note: its sample starts at the first frame it is heard (an
+        // instrument may start at volume 0); one without a sample stops the last
+        const waits = v.smp && at && held && !audible;
+        if (!waits) this.trig[j] = v.smpTrig;
         if (v.smp && at && audible) {
           if (isB) {
             w.push([0x58, 0x10, 0x01]);
@@ -119,7 +154,7 @@ export class NgDriver {
           }
           this.on[j] = 2;                     // (started below, after its level)
         } else if (this.on[j]) this.stop(w, j, isB);
-      } else if (this.on[j] && !(v.active && !v.mute)) this.stop(w, j, isB);
+      } else if (this.on[j] && !audible) this.stop(w, j, isB);       // (volume 0 is silence: the chip's lowest level is not)
       if (!this.on[j]) continue;
       if (isB) {
         const hz = v.per > 0 ? PSG_HZ / exactPer(v.per) : C5;
@@ -163,7 +198,7 @@ const SSG_STARTERS = [
 const SAMPLE_STARTERS = [['KICK', 0], ['SNARE', 1], ['CLAP', 2], ['HIHAT', 3], ['OPEN HAT', 4], ['TOM', 5], ['CRASH', 7], ['ORCH HIT', 10]];
 export function putNeoStarters(s) {
   s.data.fill(0, s.insOffset(1), s.insOffset(NINS));
-  putInstruments(s, 0, [...SSG_STARTERS, ...SAMPLE_STARTERS.map(([name]) => [name, 1, 0, [[15, 0, 0, 0, T]]])]);
+  putInstruments(s, 0, [...SSG_STARTERS, ...SAMPLE_STARTERS.map(([name]) => [name, 1, 0, [[15, 0, 0, 0, 0]]])]);
   SAMPLE_STARTERS.forEach(([, kit], k) => {
     const slot = k + 1, i = SSG_STARTERS.length + 1 + k;
     s.setSample(slot, kitSample(kit));
@@ -205,7 +240,7 @@ export const NEOGEO = makeSystem({
     { ins: SCCINS + 4, voice: 3, note: 25 }, { ins: SCCINS + 9, voice: 4, note: 49 },
   ],
   rackNote: 'Each channel plays one instrument on one voice: A–C the SSG, D–G the FM voices (F1–FF), H–M the ADPCM-A sample voices, N the ADPCM-B voice (instruments with a sample play on H–N). Channels on the same voice share it: one note at a time.',
-  helpNotes: { '8xx': '. On an FM voice: FM sound xx (0-31); on the SSG: the noise period' },
+  helpNotes: { '8xx': '. On an FM voice: FM sound xx (0-31; 20 or more = the instrument\'s); on the SSG: the noise period; on the sample voices: nothing' },
   fxHint: (fx, v) => (fx !== 8 ? null : v >= FM0 && v < A0 ? ['FM sound', 'FM sound xx (0-31) for this voice'] : v >= A0 ? ['Nothing', 'does nothing on a sample voice'] : null),
   sampleInfo: 'Plays on the sample voices H–N: at its own speed on H–M (ADPCM-A, 18.5 kHz), at the note\'s pitch on N (ADPCM-B: C-5 is its own speed).',
   fileExt: 'ngk',

@@ -131,11 +131,20 @@ export function chipRange(chip) {
 // the MSX's Konami SCC (its waveforms and the like)
 export const isSccVoice = (v) => chipOf(v) === 'scc';
 export const isSccIns = (i) => insChip(i) === 'scc';
-// the instrument bank a voice plays from: an instrument id there with the same number
+// the instrument bank a voice plays from: an instrument id there with the same
+// number. Two chips can share a bank (the Neo Geo's SSG and sample voices):
+// then it is the one of the voice's chip used last, or its first.
+const lastOfChip = {};
+export const rememberIns = (i) => { if (i) lastOfChip[insChip(i)] = i; };
 export function insForVoice(i, v) {
-  const from = app.system.chips[insChip(i)], to = app.system.chips[chipOf(v)];
-  const n = i - from.bank;
-  return (n >= 1 && n <= to.count ? n : 1) + to.bank;
+  const want = chipOf(v), from = app.system.chips[insChip(i)], to = app.system.chips[want];
+  const n = i - from.bank, inBank = (k) => k > to.bank && k <= to.bank + to.count;
+  const same = (n >= 1 && n <= to.count ? n : 1) + to.bank;
+  if (insChip(same) === want) return same;
+  const last = lastOfChip[want];
+  if (inBank(last) && insChip(last) === want) return last;
+  for (let k = to.bank + 1; k <= to.bank + to.count; k++) if (insChip(k) === want) return k;
+  return same;
 }
 // select an instrument (an SCC one also selects its first step's waveform for the editor)
 // Every window then shows it (the instrument panel, its bank tab, the piano roll
@@ -143,6 +152,7 @@ export function insForVoice(i, v) {
 let redrawSoon = false;
 export function selectIns(i) {
   app.ins = i;
+  rememberIns(i);
   if (app.system.chips[insChip(i)]?.wave) app.wave = app.song.stepByte(i, 0, 3) & 31;
   if (!redrawSoon) { redrawSoon = true; queueMicrotask(() => { redrawSoon = false; renderAll(); }); }
 }

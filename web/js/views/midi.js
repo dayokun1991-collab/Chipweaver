@@ -136,7 +136,7 @@ export async function openMidiImport(buf, name) {
   const lead = findIns(/PLUCK|LEAD|SQUARE/, 1), bass = findIns(/^BASS/, 3);
   const sLead = findScc(/LEAD|BELL|SQUARE|PIANO/, 1), sBass = findScc(/BASS/, 2);
   const soundFor = (g) => {
-    const named = g.name.replace(/^[A-H] /, '').toUpperCase();
+    const named = g.name.replace(/^[A-P] /, '').toUpperCase();
     const bank = /^[D-H] /.test(g.name) ? SCCINS : 0;     // an SCC track: the SCC sound's number
     for (let i = 1; i < 16; i++) if (named && insName(i, bank) === named) return i;
     const scc = (voices[g.key] ?? 8) >= 3 && (voices[g.key] ?? 8) < 8;
@@ -180,7 +180,7 @@ $('mi-go').addEventListener('click', async (e) => {
   const drums = [{ ins: kick, note: rackNote(kick, 25) }, { ins: snare, note: rackNote(snare, 37) }, { ins: hat, note: rackNote(hat, 61) }];
   const { song, cut, clamped } = midiToSong(parsed, {
     voices, sounds, drums, base, hz: app.hz,
-    rowsPerBeat: +$('mi-rows').value, transpose: clamp(+$('mi-tr').value || 0, -48, 48), name: ((parsed.groups.every((g) => /^[A-L] /.test(g.name)) && parsed.title) || fileName).toUpperCase(),   // MSXTRACK's own files keep the song name
+    rowsPerBeat: +$('mi-rows').value, transpose: clamp(+$('mi-tr').value || 0, -48, 48), name: ((parsed.groups.every((g) => /^[A-P] /.test(g.name)) && parsed.title) || fileName).toUpperCase(),   // MSXTRACK's own files keep the song name
   });
   dlg.close();
   const parts = [`Imported ${fileName}: ${song.length} position${song.length === 1 ? '' : 's'}`];

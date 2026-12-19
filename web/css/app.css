@@ -101,6 +101,7 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .pat-list button { border-left: 4px solid var(--c); justify-content: space-between; }
 .pat-list small { color: var(--muted); }
 .ins-list button.sel, .pat-list button.sel { background: #4a5560; border-color: var(--accent); border-left-color: var(--c); }
+.ins-list button.adpcm::after { content: "SMP"; margin-left: auto; font-size: 10px; opacity: 0.7; }   /* (a sample instrument in a bank it shares: the Neo Geo) */
 
 /* playlist */
 .pl-scroll { position: relative; overflow-x: auto; overflow-y: hidden; padding: 0; height: 118px; background: #262b30; }

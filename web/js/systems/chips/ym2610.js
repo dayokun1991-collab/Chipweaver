@@ -22,43 +22,41 @@ const A_STEPS = [16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
 const A_INC = [-1, -1, -1, -1, 2, 5, 7, 9];
 const JEDI = new Int16Array(49 * 16);
 for (let s = 0; s < 49; s++) for (let n = 0; n < 16; n++) { const v = ((2 * (n & 7) + 1) * A_STEPS[s]) >> 3; JEDI[s * 16 + n] = n & 8 ? -v : v; }
-// one nibble: the new [accumulator (12-bit, wraps), step]
-const aNext = (acc, step, nib) => {
-  let a = (acc + JEDI[step * 16 + nib]) & 0xfff;
-  if (a & 0x800) a -= 0x1000;
-  return [a, Math.max(0, Math.min(48, step + A_INC[nib & 7]))];
-};
+// one nibble: the accumulator after it (12-bit, wraps) and the step after it
+const aAcc = (acc, step, nib) => { const a = (acc + JEDI[step * 16 + nib]) & 0xfff; return a & 0x800 ? a - 0x1000 : a; };
+const aStep = (step, nib) => Math.max(0, Math.min(48, step + A_INC[nib & 7]));
+const aNext = (acc, step, nib) => [aAcc(acc, step, nib), aStep(step, nib)];
 
 // ---- ADPCM-B / delta-T (as MAME's ymadpcm.cpp has it) ----
 const B_SCALE = [57, 57, 57, 57, 77, 102, 128, 153];
-const bNext = (acc, step, nib) => {
-  let d = ((2 * (nib & 7) + 1) * step) >> 3;
-  if (nib & 8) d = -d;
-  return [Math.max(-32768, Math.min(32767, acc + d)), Math.max(127, Math.min(24576, (step * B_SCALE[nib & 7]) >> 6))];
-};
+const bAcc = (acc, step, nib) => { const d = ((2 * (nib & 7) + 1) * step) >> 3; return Math.max(-32768, Math.min(32767, acc + (nib & 8 ? -d : d))); };
+const bStep = (step, nib) => Math.max(127, Math.min(24576, (step * B_SCALE[nib & 7]) >> 6));
+const bNext = (acc, step, nib) => [bAcc(acc, step, nib), bStep(step, nib)];
 
 // audio (-1…1) to ADPCM bytes (high nibble first), padded with quiet to a
-// multiple of 256 bytes (the chip's address unit): each nibble is the one
-// that comes closest (an accumulator that would wrap is never chosen)
-function encode(x, next, init, full, wraps) {
-  const out = new Uint8Array(Math.max(256, Math.ceil((x.length + 1) / 512) * 256));
+// multiple of 256 bytes (the chip's address unit), at least QUIET nibbles of
+// it (the decoder comes back to 0 before the sample ends): each nibble is the
+// one that comes closest (an accumulator that would wrap is never chosen)
+const QUIET = 32;
+function encode(x, accOf, stepOf, init, full, wraps) {
+  const out = new Uint8Array(Math.max(256, Math.ceil((x.length + QUIET) / 512) * 256));
   let [acc, step] = init;
   for (let i = 0; i < out.length * 2; i++) {
-    const want = Math.round((i < x.length ? x[i] : 0) * full);
-    let best = 0, bestErr = Infinity, bestS = null;
+    const xi = i < x.length ? x[i] : 0;
+    const want = Math.round((Number.isFinite(xi) ? Math.max(-1, Math.min(1, xi)) : 0) * full);
+    let best = 0, bestErr = Infinity, bestAcc = acc;
     for (let nib = 0; nib < 16; nib++) {
-      const s = next(acc, step, nib);
       if (wraps && Math.abs(acc + JEDI[step * 16 + nib]) > 2047) continue;
-      const e = Math.abs(s[0] - want);
-      if (e < bestErr) { bestErr = e; best = nib; bestS = s; }
+      const a = accOf(acc, step, nib), e = Math.abs(a - want);
+      if (e < bestErr) { bestErr = e; best = nib; bestAcc = a; }
     }
-    [acc, step] = bestS;
+    acc = bestAcc; step = stepOf(step, best);
     out[i >> 1] |= i & 1 ? best : best << 4;
   }
   return out;
 }
-export const encodeAdpcmA = (x) => encode(x, aNext, [0, 0], 2047 * 0.9, true);
-export const encodeAdpcmB = (x) => encode(x, bNext, [0, 127], 32767 * 0.9, false);
+export const encodeAdpcmA = (x) => encode(x, aAcc, aStep, [0, 0], 2047 * 0.9, true);
+export const encodeAdpcmB = (x) => encode(x, bAcc, bStep, [0, 127], 32767 * 0.9, false);
 function decode(bytes, next, init, full) {
   const out = new Float32Array(bytes.length * 2);
   let [acc, step] = init;
@@ -68,7 +66,8 @@ function decode(bytes, next, init, full) {
 export const decodeAdpcmA = (b) => decode(b, aNext, [0, 0], 2048);
 export const decodeAdpcmB = (b) => decode(b, bNext, [0, 127], 32768);
 
-const OUT = 0.18;                       // a sample voice at full level: as loud as a loud FM voice
+const OUT = 0.22;                       // a sample voice at full level: a little louder than a loud FM voice
+const SSG_GAIN = 0.63;                  // (the SSG sits under the FM on the Neo Geo: 4 dB softer than the AY systems)
 
 // the six ADPCM-A voices
 class AdpcmA {
@@ -98,7 +97,9 @@ class AdpcmA {
     for (let k = 0; k < 6; k++) {
       const c = this.v[k], lr = this.r[0x08 + k];
       if (!c.on) { for (let s = i; s < i + n; s++) this.mix.add(outL, outR, s, k, 0); continue; }
-      const g = OUT * 10 ** (-((31 - (lr & 31)) * 0.75 + tlDb) / 20) / 2048, gl = lr >> 7, gr = (lr >> 6) & 1;
+      // (0.75 dB a step of the voice's level and the total level: 63 steps or more is silence)
+      const att = (31 - (lr & 31)) + (63 - this.tl);
+      const g = att >= 63 ? 0 : OUT * 10 ** (-((31 - (lr & 31)) * 0.75 + tlDb) / 20) / 2048, gl = lr >> 7, gr = (lr >> 6) & 1;
       for (let s = i; s < i + n; s++) {
         c.pos += this.inc;
         while (c.pos >= 1 && c.on) {
@@ -168,12 +169,14 @@ export class YM2610 {
   }
   write(cmd, a, d) {
     a &= 255;
+    // (the FM part has no channels 1 and 4 and no DAC: their writes do nothing)
     if (cmd === 0x58) {
       if (a < 0x10) this.ssg.write(a, d);
       else if (a < 0x20) this.b.write(a, d);
+      else if (a === 0x2a || a === 0x2b || (a === 0x28 && (d & 3) === 0) || (a >= 0x30 && (a & 3) === 0)) return;
       else this.fm.write(0x52, a, d);
     } else if (a < 0x30) this.a.write(a, d);
-    else this.fm.write(0x53, a, d);
+    else if ((a & 3) !== 0) this.fm.write(0x53, a, d);
   }
   // the sample memories (VGM data blocks: 0x82 ADPCM-A, 0x83 ADPCM-B)
   block(w) {
@@ -188,7 +191,7 @@ export class YM2610 {
     if (this.tmpL.length < n) { this.tmpL = new Float32Array(n); this.tmpR = new Float32Array(n); }
     const L = this.tmpL.subarray(0, n), R = outR ? this.tmpR.subarray(0, n) : null;
     this.ssg.render(L, R, 0, n);
-    for (let k = 0; k < n; k++) { outL[i + k] += L[k]; if (outR) outR[i + k] += R[k]; }
+    for (let k = 0; k < n; k++) { outL[i + k] += L[k] * SSG_GAIN; if (outR) outR[i + k] += R[k] * SSG_GAIN; }
     this.fm.render(outL, outR, i, n);
     this.a.render(outL, outR, i, n);
     this.b.render(outL, outR, i, n);
