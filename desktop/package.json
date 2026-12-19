@@ -5,7 +5,7 @@
   "description": "Chipweaver: a chiptune music tracker for 12 systems: MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dayokun1991-collab/msxtrack.git"
+    "url": "https://github.com/dayokun1991-collab/chipweaver.git"
   },
   "main": "main.cjs",
   "private": true,

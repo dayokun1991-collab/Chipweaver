@@ -1,6 +1,6 @@
 # MSXTRACK – an all-in-one chiptune and sound effect maker for MSX
 
-**Website, downloads and audio demos:** https://dayokun1991-collab.github.io/msxtrack/
+**Website, downloads and audio demos:** https://dayokun1991-collab.github.io/chipweaver/
 
 **Chipweaver** (formerly Polychip) is the desktop and browser studio that grew out of it: the same
 editor for 12 systems (MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master
@@ -220,7 +220,7 @@ Tape files are the same bytes followed by a one-byte checksum.
 ## Chipweaver (web version)
 
 `web/` is Chipweaver, a browser version of the tracker that works like FL Studio:
-https://dayokun1991-collab.github.io/msxtrack/app/
+https://dayokun1991-collab.github.io/chipweaver/app/
 
 * **Playlist:** the song's order list as pattern clips on a timeline.
   * Click a clip to edit its pattern, drag to move, Shift+drag to copy,

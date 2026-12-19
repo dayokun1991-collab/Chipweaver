@@ -300,7 +300,7 @@ function menu() {
       label: '&Help',
       submenu: [
         { label: 'MSXTRACK Help', accelerator: 'F1', click: send('help') },
-        { label: 'Project page', click: () => openOutside('https://github.com/dayokun1991-collab/msxtrack') },
+        { label: 'Project page', click: () => openOutside('https://github.com/dayokun1991-collab/chipweaver') },
         { type: 'separator' },
         { label: 'About Chipweaver', click: about },
       ],
