@@ -1,10 +1,15 @@
 // Sample drums: sounds played through a PSG volume register (4-bit levels,
-// 128 samples a frame = 7680 Hz on a 60 Hz MSX). A built-in drum kit made
-// here, and conversion of any audio (e.g. a WAV file) to the PSG levels.
+// 128 samples a frame). A built-in drum kit made here, and conversion of any
+// audio (e.g. a WAV file) to the PSG levels.
 import { SMPMAX, SMPBASE, SMPDATA } from './mtk.js';
 
 export const SMP_PER_FRAME = 128;
-export const SMP_RATE = SMP_PER_FRAME * 59.923;      // samples a second at 60 Hz
+// The replayer writes a frame's 128 levels in one burst, 357 and 344 Z80
+// T-states apart in turn (engine.js SMP_T): that is the rate a sample plays at
+// (10.2 kHz), so its pitch is right, although a frame's burst then takes ¾ of
+// the frame and its time stretches by about a third. The other chips play the
+// samples at this rate too.
+export const SMP_RATE = 3579545 * 2 / (357 + 344);
 // measured AY-3-8910 output for volume 0-15 (as in psg.js)
 const LEVELS = [0, 0.0137, 0.0205, 0.0291, 0.0423, 0.0618, 0.0847, 0.1369,
   0.1691, 0.2647, 0.3527, 0.4499, 0.5704, 0.6873, 0.8482, 1.0];
@@ -55,13 +60,13 @@ export const KIT = [
   { name: 'OPENHAT', make: () => { const r = noise(13); let last = 0; return synth(0.3, (t) => { const n = r(); const y = n - last; last = n; return y * Math.exp(-t * 9); }); } },
   { name: 'TOM', make: () => { let ph = 0; return synth(0.3, (t) => { ph += 2 * Math.PI * (90 + 70 * Math.exp(-t * 12)) / SMP_RATE; return Math.sin(ph) * Math.exp(-t * 9); }); } },
   { name: 'RIM', make: () => { let ph = 0; return synth(0.05, (t) => { ph += 2 * Math.PI * 800 / SMP_RATE; return Math.sign(Math.sin(ph)) * Math.exp(-t * 70); }); } },
-  { name: 'CRASH', make: () => { const r = noise(5); let last = 0; return synth(0.53, (t) => { const n = r(); const y = (n - last) * 0.6 + n * 0.4; last = n; return y * Math.exp(-t * 4.5); }); } },
+  { name: 'CRASH', make: () => { const r = noise(5); let last = 0; return synth(0.4, (t) => { const n = r(); const y = (n - last) * 0.6 + n * 0.4; last = n; return y * Math.exp(-t * 6); }); } },
   { name: 'COWBELL', make: () => { let a = 0, b = 0; return synth(0.2, (t) => { a += 2 * Math.PI * 560 / SMP_RATE; b += 2 * Math.PI * 845 / SMP_RATE; return (Math.sign(Math.sin(a)) + Math.sign(Math.sin(b))) * 0.5 * Math.exp(-t * 18); }); } },
   { name: 'VOX HEY', make: () => { const r = noise(17); let ph = 0; return synth(0.25, (t) => { ph += 2 * Math.PI * (220 - 60 * t) / SMP_RATE; const f = Math.sin(ph) + 0.6 * Math.sin(ph * 3.1) + 0.4 * Math.sin(ph * 5.2); return (f * 0.5 + 0.15 * r()) * Math.min(1, t * 40) * Math.exp(-t * 6); }); } },
   // pitched sounds (C-5): for a voice that plays a sample at the note's pitch (the Neo Geo's ADPCM-B)
   // (band-limited saws, the lowest one in tune: a hit that stays clean as 4-bit levels)
-  { name: 'ORCH HIT', make: () => { const f = 523.25, ph = [0, 0, 0, 0, 0]; return synth(0.5, (t) => { let y = 0; [1, 1.5, 2, 3, 4].forEach((m, k) => { const hz = f * m * (k ? 1 + 0.003 * (k % 2 ? 1 : -1) : 1); ph[k] += 2 * Math.PI * hz / SMP_RATE; for (let h = 1; hz * h < 3600; h++) y += Math.sin(ph[k] * h) / h / (k + 1); }); return y * 0.3 * Math.min(1, t * 300) * Math.exp(-t * 7); }); } },
-  { name: 'CHOIR', make: () => { const f = 523.25; let ph = 0; return synth(0.53, (t) => { ph += 2 * Math.PI * f * (1 + 0.006 * Math.sin(2 * Math.PI * 5.5 * t)) / SMP_RATE; let y = 0; for (let h = 1; h <= 7; h++) { const hz = f * h, g = Math.exp(-(((hz - 700) / 260) ** 2)) + 0.6 * Math.exp(-(((hz - 1150) / 300) ** 2)) + 0.15; y += Math.sin(ph * h) * g / h; } return y * 0.7 * Math.min(1, t * 12) * Math.min(1, (0.53 - t) * 20); }); } },
+  { name: 'ORCH HIT', make: () => { const f = 523.25, ph = [0, 0, 0, 0, 0]; return synth(0.4, (t) => { let y = 0; [1, 1.5, 2, 3, 4].forEach((m, k) => { const hz = f * m * (k ? 1 + 0.003 * (k % 2 ? 1 : -1) : 1); ph[k] += 2 * Math.PI * hz / SMP_RATE; for (let h = 1; hz * h < 3600; h++) y += Math.sin(ph[k] * h) / h / (k + 1); }); return y * 0.3 * Math.min(1, t * 300) * Math.exp(-t * 8); }); } },
+  { name: 'CHOIR', make: () => { const f = 523.25; let ph = 0; return synth(0.4, (t) => { ph += 2 * Math.PI * f * (1 + 0.006 * Math.sin(2 * Math.PI * 5.5 * t)) / SMP_RATE; let y = 0; for (let h = 1; h <= 7; h++) { const hz = f * h, g = Math.exp(-(((hz - 700) / 260) ** 2)) + 0.6 * Math.exp(-(((hz - 1150) / 300) ** 2)) + 0.15; y += Math.sin(ph * h) * g / h; } return y * 0.7 * Math.min(1, t * 12) * Math.min(1, (0.4 - t) * 20); }); } },
 ];
 
 export function kitSample(k) { return toLevels(KIT[k].make()); }

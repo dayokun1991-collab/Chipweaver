@@ -95,9 +95,9 @@ for (const S of SYSTEMS.filter((s) => !['msx', 'pce'].includes(s.id))) {
     const p = createPlayer('neogeo', SR, song.data.slice(), 60);
     p.playPattern(0, 0);
     const b = new Float32Array(SR * 0.45); p.process(b, b.length);
-    let z = 0; const seg = b.subarray(SR * 0.05, SR * 0.45);
+    let z = 0; const seg = b.subarray(SR * 0.05, SR * 0.35);   // (the 4000 levels last 0.39 s at C-5)
     for (let i = 1; i < seg.length; i++) if (seg[i - 1] < 0 && seg[i] >= 0) z++;
-    check(Math.abs(z / 0.4 - want) <= want * 0.02, `neogeo: voice ${S.voiceNames[v]} plays the sample at ${want} Hz (${(z / 0.4).toFixed(1)})`);
+    check(Math.abs(z / 0.3 - want) <= want * 0.02, `neogeo: voice ${S.voiceNames[v]} plays the sample at ${want} Hz (${(z / 0.3).toFixed(1)})`);
   }
   const demo = S.songFromFile(new Uint8Array(readFileSync(new URL(`../../web/songs/${S.demo}`, import.meta.url))));
   const { vgm } = S.makeVgm(demo.data, { hz: 60, title: 'T' });
@@ -138,6 +138,13 @@ for (const S of SYSTEMS.filter((s) => !['msx', 'pce'].includes(s.id))) {
   ym.write(0x59, 0x01, 0); ym.write(0x59, 0x08, 0xdf); ym.write(0x59, 0x10, 0); ym.write(0x59, 0x18, 0); ym.write(0x59, 0x20, 1); ym.write(0x59, 0x28, 0); ym.write(0x59, 0x00, 1);
   const L = new Float32Array(256), R = new Float32Array(256); ym.render(L, R, 0, 256);
   check(L.every((x) => x === 0), 'neogeo: ADPCM-A at total level 0 is silent');
+}
+// sample drums are made at the rate the MSX replayer's burst writes them, so
+// they play in tune: the mean spacing of a frame's writes is 1 / SMP_RATE
+{
+  const { burstTimes, SMP_BYTES } = await import('../../web/js/engine.js'), { SMP_RATE, SMP_PER_FRAME } = await import('../../web/js/samples.js');
+  const t = burstTimes(SMP_BYTES * 2), rate = (t.length - 1) / (t.at(-1) - t[0]);
+  check(SMP_PER_FRAME === t.length && Math.abs(rate / SMP_RATE - 1) < 0.002, `samples: made at the replayer's burst rate (${rate.toFixed(0)} Hz, SMP_RATE ${SMP_RATE.toFixed(0)})`);
 }
 console.log(fails ? `RESULT: ${fails} failed` : 'RESULT: chips OK');
 process.exit(fails ? 1 : 0);

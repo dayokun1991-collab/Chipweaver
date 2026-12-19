@@ -246,7 +246,7 @@ function renderNext() {
     : '';
 }
 
-// a sample's length in seconds: 0.53 s, or 0.004 s for very short ones
+// a sample's length in seconds: 0.40 s, or 0.004 s for very short ones
 const smpSecs = (L) => `${(L / SMP_RATE).toFixed(L / SMP_RATE >= 0.1 ? 2 : 3)} s`;
 
 // sample drums: the instrument's shape byte holds the sample number (high nibble)
@@ -282,7 +282,7 @@ function drawSample(k) {
   const v = app.song.getSample(k);
   g.strokeStyle = insColor(app.ins);
   g.beginPath();
-  const n = SMPMAX;                            // the same scale for every sample: 0.53 s
+  const n = SMPMAX;                            // the same scale for every sample: 0.40 s
   for (let x = 0; x < w; x++) {
     const a = Math.floor(x * n / w), b = Math.max(a + 1, Math.floor((x + 1) * n / w));
     if (a >= v.length) break;

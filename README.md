@@ -311,8 +311,10 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **Sample drums** (*Sample drum* in the channel settings): an instrument
   can start a 4-bit sample when it plays a note: a drum from the built-in
   kit (kick, snare, clap, hats, tom, rim, crash, cowbell, a "hey") or any
-  sound file, up to 0.53 seconds; 15 sample slots per song. The MSX plays
-  them by writing the voice's volume register 128 times a frame (7.7 kHz),
+  sound file, up to 0.4 seconds; 15 sample slots per song. The MSX plays
+  them by writing the voice's volume register 128 times a frame, in a
+  burst at 10.2 kHz (the rate the samples are made at, so they play in
+  tune; the gaps between bursts stretch their length by about a third),
   so a sample replaces that voice's tone while it lasts, and it takes about
   ¾ of the Z80's time: fine for music, too much for most games. Only one
   sample plays at a time: a new one cuts the one playing, and the voice it
@@ -506,7 +508,7 @@ them as your own.
   note's pitch (C-5 is its own speed), so arpeggios, slides and vibrato
   work on it. The VGM file holds both sample memories. Two pitched sounds
   are in the built-in kit for it (ORCH HIT, CHOIR). The samples are the
-  song's (4-bit, 7.7 kHz), so they are lo-fi next to a real Neo Geo game's.
+  song's (4-bit, 10.2 kHz), so they are lo-fi next to a real Neo Geo game's.
 * **FM** (MSX-MUSIC, Mega Drive, Neo Geo, Sound Blaster): an FM instrument's steps pick
   one of the song's 32 FM sounds (the SND row), edited under the steps:
   algorithm, feedback and each operator's multiple, level, envelope rates,
