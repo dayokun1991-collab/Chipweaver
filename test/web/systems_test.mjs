@@ -37,12 +37,17 @@ for (const sys of SYSTEMS) {
   for (const [id, chip] of Object.entries(sys.chips)) {
     check(chip.label && chip.name && chip.voices.length && chip.count > 0 && chip.count <= 15, t(`chip ${id} described (1-15 instruments)`));
     for (const v of chip.voices) { seen.push(v); check(sys.chipOf(v) === id, t(`voice ${v} is on ${id}`)); }
-    for (let i = chip.bank + 1; i <= chip.bank + chip.count; i++) check(sys.insChip(i) === id, t(`instrument ${i} is for ${id}`));
+    // (chips that share a bank: an instrument is for one of them)
+    const song = sys.newSong();
+    for (let i = chip.bank + 1; i <= chip.bank + chip.count; i++) {
+      const c = sys.insChip(i, song);
+      check(c === id || (sys.chips[c]?.bank === chip.bank), t(`instrument ${i} is for ${id}`));
+    }
   }
   check(seen.length === sys.maxVoices && seen.every((v, k) => seen.indexOf(v) === k && v < sys.maxVoices), t('the chips have each voice once'));
   const app = {};
   check(sys.voiceCount({ ...app, scc: true }) <= sys.maxVoices && sys.voiceCount(app) >= 1, t('voices shown'));
-  check(sys.defaultRack.every((c) => sys.chipOf(c.voice) === sys.insChip(c.ins)), t('the starting rack plays each instrument on its chip'));
+  check(sys.defaultRack.every((c) => sys.chipOf(c.voice) === sys.insChip(c.ins, sys.newSong())), t('the starting rack plays each instrument on its chip'));
 
   // a song: to a file and back
   const song = sys.newSong();

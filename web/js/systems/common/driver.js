@@ -5,6 +5,7 @@
 //   [cmd, addr, data, t?]  a chip register (t: seconds after the frame starts)
 //   [cmd, data, t?]        for chips written a byte at a time (SN76489: 0x50, Game Gear stereo: 0x4F)
 //   { block: type, addr, data }  a VGM data block (NES DPCM memory)
+//   { block: type, romSize, start, data }  a part of a chip's ROM (YM2610 sample memories)
 import { MsxPlayer } from '../msx/player.js';
 import { playFrames, gd3, VGM_RATE } from '../../vgm.js';
 import { insNumber } from './voices.js';
@@ -151,8 +152,12 @@ export function makeDriverVgm(songData, { Engine, Driver, fps, hz = 60, header, 
   };
   const put = (w) => {
     if (!Array.isArray(w)) {                         // a data block
-      const body = w.addr != null ? [w.addr & 255, w.addr >> 8, ...w.data] : [...w.data];
-      cmd.push(0x67, 0x66, w.block, body.length & 255, (body.length >> 8) & 255, (body.length >> 16) & 255, 0, ...body);
+      const u32 = (x) => [x & 255, (x >> 8) & 255, (x >> 16) & 255, (x >>> 24) & 255];
+      const head = w.romSize != null ? [...u32(w.romSize), ...u32(w.start)]      // a ROM image's part (types 0x80-0xBF)
+        : w.addr != null ? [w.addr & 255, w.addr >> 8] : [];
+      const len = head.length + w.data.length;
+      cmd.push(0x67, 0x66, w.block, ...u32(len), ...head);
+      for (let i = 0; i < w.data.length; i++) cmd.push(w.data[i]);      // (a big block: not as arguments)
     } else if (isOneByte(w[0])) cmd.push(w[0], w[1] & 255);
     else cmd.push(w[0], w[1] & 255, w[2] & 255);
   };

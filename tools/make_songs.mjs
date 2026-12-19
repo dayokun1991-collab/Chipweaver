@@ -476,6 +476,107 @@ const sine = (x) => Math.sin(2 * Math.PI * x);
 }
 
 // =====================================================================
+// NEO GEO 1: STEEL TEMPEST - the YM2610 at full tilt: a full ADPCM-A drum
+// kit on six voices at once (kick, snare, clap, hats, open hat, crash), an
+// ADPCM-B orchestra hit pitched to the chords, four-operator FM bass and
+// brass, and the SSG for arpeggios and a buzz bass
+{
+  const b = newSong('neogeo', { name: 'STEEL TEMPEST', speed: 4 });
+  b.fm(20, { alg: 0, fb: 5, ops: [op(0, 30, 31, 14, 6, 4, 8, { dt: 3 }), op(2, 40, 31, 12, 4, 3, 8), op(1, 30, 31, 10, 2, 2, 8), op(1, 0, 31, 8, 4, 3, 9)] });   // slap bass
+  b.fm(21, { alg: 4, fb: 6, ops: [op(1, 24, 24, 4, 2, 2, 7, { dt: 1 }), op(1, 4, 22, 3, 2, 2, 7, { dt: 1 }), op(1, 26, 24, 4, 2, 2, 7, { dt: 5 }), op(1, 6, 22, 3, 2, 2, 7, { dt: 5 })] });   // brass
+  b.fm(22, { alg: 5, fb: 4, ops: [op(1, 22, 31, 6, 3, 3, 7), op(2, 12, 31, 6, 3, 3, 7), op(3, 18, 31, 7, 4, 4, 7, { dt: 2 }), op(1, 10, 31, 6, 3, 3, 7, { dt: 6 })] });   // stab
+  b.instrument('bass', S(1), 'SLAPBASS', [[15, 0, 0, 20, T]]);
+  b.instrument('brass', S(2), 'BRASS', [[15, 0, 0, 21, T], [15, 0, 0, 21, T], [15, 0, 0, 21, T], [15, 0, 3, 21, T | FP], [15, 0, 0, 21, T | FP], [15, 0, -3, 21, T | FP], [15, 0, 0, 21, T | FP]], { speed: 3, loop: 3 });
+  b.instrument('stab', S(3), 'FM STAB', [[14, 0, 0, 22, T], [11, 0, 0, 22, T], [8, 0, 0, 22, T], [0, 0, 0, 0, 0]], { speed: 2 });
+  b.instrument('arp', 2, 'ARP MIN', [[10, 0, 0, 0, T], [10, 3, 0, 0, T], [10, 7, 0, 0, T], [9, 12, 0, 0, T]], { loop: 0 });
+  b.instrument('arpM', 3, 'ARP MAJ', [[10, 0, 0, 0, T], [10, 4, 0, 0, T], [10, 7, 0, 0, T], [9, 12, 0, 0, T]], { loop: 0 });
+  b.instrument('buzz', 4, 'BUZZ', [[14, 0, 0, 0, T | E]], { shape: 10, emode: 2 });
+  b.instrument('kick', 8, 'KICK', [[15, 0, 0, 0, T]], { sample: KIT.KICK });
+  b.instrument('snare', 9, 'SNARE', [[15, 0, 0, 0, T]], { sample: KIT.SNARE });
+  b.instrument('clap', 10, 'CLAP', [[14, 0, 0, 0, T]], { sample: KIT.CLAP });
+  b.instrument('hat', 11, 'HIHAT', [[12, 0, 0, 0, T]], { sample: KIT.HIHAT });
+  b.instrument('ohat', 12, 'OPEN HAT', [[12, 0, 0, 0, T]], { sample: KIT.OPENHAT });
+  b.instrument('crash', 13, 'CRASH', [[14, 0, 0, 0, T]], { sample: KIT.CRASH });
+  b.instrument('tom', 14, 'TOM', [[15, 0, 0, 0, T]], { sample: KIT.TOM });
+  b.instrument('hit', 15, 'ORCH HIT', [[15, 0, 0, 0, T]], { sample: KIT.ORCHHIT });
+  const R = ['E2', 'C2', 'D2', 'B1'], CH = ['Em', 'C', 'D', 'Bm'];
+  for (let p = 0; p < 4; p++) {
+    bass(b, p, 3, R, 'R.RO.RR.R.OR.RFO', 'bass');
+    // the drums: one sample voice each, so they all ring out together
+    b.beat(p, 7, 'k.....k...k.....'.repeat(3) + 'k.....k...k.k.k.', { k: ['kick', 'C5'] });
+    b.beat(p, 8, '....s.......s...'.repeat(3) + '....s.......s.ss', { s: ['snare', 'C5'] });
+    if (p > 1) b.beat(p, 9, '....c.......c...'.repeat(4), { c: ['clap', 'C5'] });
+    b.beat(p, 10, 'h.hhh.hhh.hhh.h.'.repeat(4), { h: ['hat', 'C5'] });
+    b.beat(p, 11, '..............o.'.repeat(4), { o: ['ohat', 'C5'] });
+    b.beat(p, 12, (p ? 'x' : '.') + '...............'.repeat(3) + '...............' + (p === 3 ? 't' : '.'), { x: ['crash', 'C5'], t: ['tom', 'C5'] });
+    if (p === 0) b.beat(p, 12, '................'.repeat(3) + '........t.t.t.t.', { t: ['tom', 'C5'] });
+    // the orchestra hit at the chords' pitch on N (ADPCM-B), and the SSG arpeggios
+    CH.forEach((c, k) => {
+      b.s.setCell(p, k * 16, 13, { note: n(`${c.replace('m', '')}5`) - 12, ins: b.ins.hit, vol: null, fx: null, param: 0 });
+      if (p > 1) b.s.setCell(p, k * 16 + 10, 13, { note: n(`${c.replace('m', '')}5`) - 12, ins: b.ins.hit, vol: 10, fx: null, param: 0 });
+      b.s.setCell(p, k * 16, 0, { note: n(`${c.replace('m', '')}5`), ins: b.ins[c.endsWith('m') ? 'arp' : 'arpM'], vol: null, fx: null, param: 0 });
+    });
+    if (p) chords(b, p, [5, 6], CH.map((c) => c.replace(/^([A-G]#?)/, '$14')), 'stab', { rows: [0, 3, 8, 11] });
+    if (p === 3) bass(b, p, 2, R, 'R.......R...R...', 'buzz', { oct: 1 });
+  }
+  b.seq(1, 4, `E5 . . G5 . . B5 . | C6 . B5 . G5 . . . | A5 . . F#5 . . D5 . | F#5 . . . . . . .`, { ins: 'brass', step: 2 });
+  b.seq(2, 4, `B5 . A5 . G5 . E5 . | G5 . . . C6 . . . | D6 . C6 . A5 . F#5 . | F#5 . . . D#5 . . .`, { ins: 'brass', step: 2 });
+  b.seq(3, 4, `E6 . . . D6 . . . | C6 . B5 . A5 . G5 . | A5 . . . F#5 . D5 . | D#5 . . . F#5 . B5 .`, { ins: 'brass', step: 2 });
+  b.seq(2, 1, `B4 . A4 . G4 . E4 . | G4 . . . C5 . . . | D5 . C5 . A4 . F#4 . | F#4 . . . D#4 . . .`, { ins: 'arpM', step: 2, at: 1 });
+  b.order([0, 1, 2, 3, 1, 2, 3], 1);
+  save(b, 'neo_steel_tempest.ngk');
+}
+
+// NEO GEO 2: MOONLIT DOJO - a slow piece in swing: a choir sample on the
+// ADPCM-B voice playing the melody at its notes' pitch (with vibrato and
+// slides), taiko, rim and a shout on the ADPCM-A voices, an FM koto and
+// bass, and the SSG's envelope as a soft pad with noise wind
+{
+  const b = newSong('neogeo', { name: 'MOONLIT DOJO', speed: 6, groove: [7, 5] });
+  b.fm(20, { alg: 4, fb: 5, ops: [op(7, 34, 31, 12, 6, 6, 6), op(1, 6, 31, 9, 5, 7, 6), op(3, 40, 31, 14, 7, 7, 6, { dt: 2 }), op(1, 14, 31, 8, 5, 7, 6, { dt: 6 })] });   // koto
+  b.fm(21, { alg: 0, fb: 3, ops: [op(1, 34, 31, 8, 3, 3, 7), op(1, 40, 31, 8, 3, 3, 7), op(2, 36, 31, 6, 3, 3, 7), op(1, 2, 31, 5, 3, 2, 8)] });     // wood bass
+  b.instrument('koto', S(1), 'KOTO', [[14, 0, 0, 20, T]]);
+  b.instrument('wbass', S(2), 'WOODBASS', [[15, 0, 0, 21, T]]);
+  b.instrument('pad', 1, 'ENV PAD', [[13, 0, 0, 0, T | E]], { shape: 14, emode: 3 });
+  b.instrument('wind', 2, 'WIND', [[3, 0, 0, 12, N], [5, 0, 0, 14, N], [6, 0, 0, 16, N], [5, 0, 0, 14, N], [4, 0, 0, 12, N], [3, 0, 0, 10, N]], { speed: 8, loop: 0 });
+  b.instrument('choir', 15, 'CHOIR', [[13, 0, 0, 0, T], [14, 0, 0, 0, T], [15, 0, 0, 0, T]], { speed: 2, loop: 2, sample: KIT.CHOIR });
+  b.instrument('taiko', 8, 'TAIKO', [[15, 0, 0, 0, T]], { sample: KIT.TOM });
+  b.instrument('kick', 9, 'KICK', [[14, 0, 0, 0, T]], { sample: KIT.KICK });
+  b.instrument('rim', 10, 'RIM', [[12, 0, 0, 0, T]], { sample: KIT.RIM });
+  b.instrument('hat', 11, 'HIHAT', [[9, 0, 0, 0, T]], { sample: KIT.HIHAT });
+  b.instrument('hey', 12, 'SHOUT', [[13, 0, 0, 0, T]], { sample: KIT.HEY });
+  b.instrument('crash', 13, 'CYMBAL', [[11, 0, 0, 0, T]], { sample: KIT.CRASH });
+  const R = ['A1', 'F1', 'G1', 'E1'], CH = ['A3m', 'F3', 'G3', 'E3m'];
+  for (let p = 0; p < 4; p++) {
+    bass(b, p, 4, R, 'R...O.R...F.R.O.', 'wbass', { oct: 1 });
+    b.beat(p, 7, 't.......t.t.....'.repeat(4), { t: ['taiko', 'C5'] });
+    b.beat(p, 8, 'k.....k.........'.repeat(4), { k: ['kick', 'C5'] });
+    b.beat(p, 9, '....r.......r.r.'.repeat(4), { r: ['rim', 'C5'] });
+    b.beat(p, 10, '..h...h...h...h.'.repeat(4), { h: ['hat', 'C5'] });
+    if (p === 3) b.beat(p, 11, '................'.repeat(3) + '............h...', { h: ['hey', 'C5'] });
+    if (p) b.beat(p, 12, 'x...............', { x: ['crash', 'C5'] });
+    CH.forEach((c, k) => b.s.setCell(p, k * 16, 0, { note: n(c.replace('m', '')), ins: b.ins.pad, vol: null, fx: null, param: 0 }));
+    b.s.setCell(p, 0, 2, { note: n('C5'), ins: b.ins.wind, vol: null, fx: null, param: 0 });
+    // the koto: broken chords on D
+    CH.forEach((c, k) => {
+      const root = n(c.replace('m', '')) + 12, third = c.endsWith('m') ? 3 : 4;
+      [0, 7, 12, third + 12, 7, 12].forEach((d, j) => b.s.setCell(p, k * 16 + j * 2 + (j > 2 ? 2 : 0), 3, { note: root + d, ins: b.ins.koto, vol: j ? 11 : null, fx: null, param: 0 }));
+    });
+  }
+  // the choir on N: at its notes' pitch, with vibrato (4xy) and a slide into a note (3xx)
+  b.seq(1, 13, `A4 ~443 . . C5 . . . | F5 ~443 . . . E5 . D5 . | D5 . . . B4 ~443 . G4 . | B4 ~443 . . . . . - .`, { ins: 'choir', step: 2 });
+  b.seq(2, 13, `E5 ~443 . . . C5 . A4 . | C5 . . . F5 ~304 . . . | G5 ~443 . . . F5 . D5 . | E5 ~443 . . . . . . .`, { ins: 'choir', step: 2 });
+  b.seq(3, 13, `A5 ~443 . . . G5 . E5 . | F5 . . . A5 ~304 . . . | G5 . . . D5 . B4 . | E5 ~443 . . . . . - .`, { ins: 'choir', step: 2 });
+  b.seq(3, 5, `A4 . . . . . . . | C5 . . . . . . . | D5 . . . . . . . | G#4 . . . . . . .`, { ins: 'koto', step: 2 });
+  b.seq(3, 6, `E4 . . . . . . . | A4 . . . . . . . | B4 . . . . . . . | E4 . . . . . . .`, { ins: 'koto', step: 2 });
+  // the SSG on B: an echo of the choir, an octave down, three rows later
+  b.ins.echo = 5;
+  b.seq(2, 1, `E4 . . . . C4 . A3 . | C4 . . . F4 . . . | G4 . . . . F4 . D4 . | E4 . . . . . . .`, { ins: 'echo', step: 2, at: 3 });
+  b.order([0, 1, 2, 3, 2, 3], 1);
+  save(b, 'neo_moonlit_dojo.ngk');
+}
+
+// =====================================================================
 // SOUND BLASTER 1: DUNGEON CRAWL - the OPL3's eight waveforms: a square
 // lead, a log-saw bass, a half-sine organ (additive), a harp, and FM drums
 // on nine voices

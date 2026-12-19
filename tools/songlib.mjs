@@ -12,7 +12,7 @@ export { SCCINS, op };
 export const S = (k) => SCCINS + k;         // an instrument of the second bank (SCC, wave, FM)
 const NOTE = { C: 1, 'C#': 2, D: 3, 'D#': 4, E: 5, F: 6, 'F#': 7, G: 8, 'G#': 9, A: 10, 'A#': 11, B: 12 };
 export const n = (name) => { const m = /^([A-G]#?)(\d)$/.exec(name); if (!m) throw new Error(`bad note ${name}`); return (+m[2] - 1) * 12 + NOTE[m[1]]; };
-export const KIT = { KICK: 0, SNARE: 1, CLAP: 2, HIHAT: 3, OPENHAT: 4, TOM: 5, RIM: 6, CRASH: 7, COWBELL: 8, HEY: 9 };
+export const KIT = { KICK: 0, SNARE: 1, CLAP: 2, HIHAT: 3, OPENHAT: 4, TOM: 5, RIM: 6, CRASH: 7, COWBELL: 8, HEY: 9, ORCHHIT: 10, CHOIR: 11 };
 
 // a new song for a system: its starting instruments, or (base) a file in web/songs
 export function newSong(id, { base, name, speed = 6, groove, patlen = 64 } = {}) {

@@ -219,16 +219,23 @@ export class Opl3Writer extends FmWriter {
 // clock: the chip's (the VGM file's header says the same)
 export const OPN2_NTSC = 7670454, OPN2_PAL = 7600489;
 const OPN_REG = [0, 8, 4, 12];          // S1 S2 S3 S4 → register offsets
+// The YM2610 (Neo Geo) has the same FM part at other ports (cmds) with only
+// channels 2, 3, 5 and 6 (slots: the voices' channels 0-5); dac: as above
 export class Opn2Writer extends FmWriter {
-  constructor() { super(6); this.clock = OPN2_NTSC; }
-  init() { return [[0x52, 0x22, 0x00], [0x52, 0x27, 0x00], [0x52, 0x2b, 0x00], ...[0, 1, 2, 4, 5, 6].map((c) => [0x52, 0x28, c])]; }
+  constructor({ cmds = [0x52, 0x53], slots = [0, 1, 2, 3, 4, 5], clock = OPN2_NTSC } = {}) { super(6); this.clock = clock; this.cmds = cmds; this.slots = slots; }
+  init() {
+    const [a] = this.cmds;
+    return [[a, 0x22, 0x00], [a, 0x27, 0x00], ...(a === 0x52 ? [[a, 0x2b, 0x00]] : []), ...this.slots.map((k) => [a, 0x28, k < 3 ? k : k + 1])];
+  }
   // a voice keyed off now (the DAC takes it over)
-  off(w, k) { if (this.on[k]) { w.push([0x52, 0x28, k < 3 ? k : k + 1]); this.on[k] = 0; } }
+  off(w, k) { if (this.on[k]) { w.push([this.cmds[0], 0x28, k < 3 ? k : k + 1]); this.on[k] = 0; } }
+  // vs: what each slot's voice plays (a slot this chip does not have: skipped)
   frame(w, vs, data, pan = [], dac = -1) {
-    for (let k = 0; k < Math.min(6, vs.length); k++) {
+    for (const k of this.slots) {
+      if (k >= vs.length || !vs[k]) continue;
       if (k === dac) { this.off(w, k); this.trig[k] = vs[k].trig; continue; }
       const v = vs[k], s = unpackSound(soundBytes(data, v.byte)), { play, restart, vol } = this.key(k, v);
-      const cmd = k < 3 ? 0x52 : 0x53, n = k % 3, car = carriers('opn', s.alg), key = k < 3 ? k : k + 1;
+      const cmd = this.cmds[k < 3 ? 0 : 1], n = k % 3, car = carriers('opn', s.alg), key = k < 3 ? k : k + 1;
       s.ops.forEach((o, i) => {
         const a = OPN_REG[i] + n;
         this.put(w, cmd, 0x30 + a, ((o.dt & 7) << 4) | (o.mul & 15));
@@ -247,12 +254,13 @@ export class Opn2Writer extends FmWriter {
       if (this.r.get(cmd * 512 + 0xa4 + n) !== hi || this.r.get(cmd * 512 + 0xa0 + n) !== lo) {
         this.put(w, cmd, 0xa4 + n, hi, true); this.put(w, cmd, 0xa0 + n, lo, true);
       }
+      const a = this.cmds[0];
       if (restart) {
-        if (this.on[k]) w.push([0x52, 0x28, key]);
-        w.push([0x52, 0x28, 0xf0 | key, this.on[k] ? TRIG_GAP : 0]);
+        if (this.on[k]) w.push([a, 0x28, key]);
+        w.push([a, 0x28, 0xf0 | key, this.on[k] ? TRIG_GAP : 0]);
         this.on[k] = 1;
       } else if (!play) this.off(w, k);
-      else if (this.on[k] === 2) { w.push([0x52, 0x28, 0xf0 | key]); this.on[k] = 1; }   // (not known: on, with no new attack)
+      else if (this.on[k] === 2) { w.push([a, 0x28, 0xf0 | key]); this.on[k] = 1; }   // (not known: on, with no new attack)
     }
   }
 }

@@ -79,7 +79,9 @@ function matchBank() {
   if (app.ch === lastCh) return;       // only when the cursor goes to another voice
   lastCh = app.ch;
   if (!app.ins || chipOf(app.ch) === insChip(app.ins)) return;
-  selectIns(insForVoice(app.ins, app.ch));
+  const to = insForVoice(app.ins, app.ch);
+  if (to === app.ins) return;          // (the same bank: the Neo Geo's SSG and sample voices)
+  selectIns(to);
   const name = app.song.insName(app.ins);
   showStatus(`Voice ${voiceName(app.ch)} plays ${chipLabel(insChip(app.ins))} instrument ${insLabel(app.ins)}${name ? ` (${name})` : ''}`);
 }

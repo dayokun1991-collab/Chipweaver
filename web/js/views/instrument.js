@@ -266,6 +266,7 @@ function renderSample() {
   for (let j = 1; j < NSMP; j++) used += (s.sampleLength(j) + 1) >> 1;
   $('smp-info').textContent = !k ? (used ? `samples use ${used} bytes of the song` : '')
     : !s.sampleLength(k) ? 'Empty: pick a drum or a sound file below'
+      : app.system.sampleInfo ? `${app.system.sampleInfo} Samples use ${used} bytes.`
       : app.system.sampleVoice != null
         ? `Plays on voice ${app.system.voiceNames[app.system.sampleVoice]} when this instrument plays there (▶ Test plays it there); samples use ${used} bytes.`
         : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time: a new one cuts the one playing (in the same row, C wins over B and B over A).${app.system.id === 'msx' ? ' The MSX spends ¾ of its time on a playing sample.' : ''}`;

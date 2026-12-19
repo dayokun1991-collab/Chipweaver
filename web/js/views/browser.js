@@ -39,9 +39,11 @@ function renderInsList() {
     el.dataset.key = key;
     el.innerHTML = banks.map((b) => {
       const cs = chips.filter((c) => c.bank === b), vs = cs.flatMap((c) => c.voices).sort((x, y) => x - y);
-      const run = vs.every((v, k) => !k || v === vs[k - 1] + 1);
-      const names = vs.map((v) => sys.voiceNames[v]), range = run && vs.length > 2 ? `${names[0]}–${names.at(-1)}` : names.join(' ');
-      return `<button role="radio" data-bank="${b}" title="Instruments for the ${esc(cs.map((c) => c.name).join(', '))} voices ${range}">${esc(cs[0].label)} ${range}</button>`;
+      // the voices as runs: "A–C H–N"
+      const runs = [];
+      for (const v of vs) { const r = runs.at(-1); if (r && v === r.at(-1) + 1) r.push(v); else runs.push([v]); }
+      const range = runs.map((r) => (r.length > 2 ? `${sys.voiceNames[r[0]]}–${sys.voiceNames[r.at(-1)]}` : r.map((v) => sys.voiceNames[v]).join(' '))).join(' ');
+      return `<button role="radio" data-bank="${b}" title="Instruments for the ${esc(cs.map((c) => c.name).join(', '))} voices ${range}">${esc(sys.bankLabel?.[b] ?? cs[0].label)} ${range}</button>`;
     }).join('');
   }
   document.querySelectorAll('#ins-bank [data-bank]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.bank === bank));

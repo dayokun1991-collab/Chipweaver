@@ -2,7 +2,7 @@
   "name": "msxtrack-studio",
   "productName": "Polychip",
   "version": "0.1.0",
-  "description": "Polychip: a chiptune music tracker for 11 systems: MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST",
+  "description": "Polychip: a chiptune music tracker for 12 systems: MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST",
   "repository": {
     "type": "git",
     "url": "https://github.com/dayokun1991-collab/msxtrack.git"
@@ -82,6 +82,13 @@
         "name": "Mega Drive song",
         "description": "Mega Drive song (Polychip)",
         "mimeType": "application/x-msxtrack-genesis",
+        "role": "Editor"
+      },
+      {
+        "ext": "ngk",
+        "name": "Neo Geo song",
+        "description": "Neo Geo song (Polychip)",
+        "mimeType": "application/x-msxtrack-neogeo",
         "role": "Editor"
       },
       {

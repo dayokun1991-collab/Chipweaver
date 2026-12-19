@@ -8,7 +8,9 @@
 //   chips                            { id: { label, name, voices: [v…], bank, count, optional? } }
 //   voiceNames, maxVoices            a letter per voice; the most voices it has
 //   voiceCount(app)                  the voices shown now (an optional chip may be off)
-//   chipOf(voice), insChip(ins)      the chip a voice belongs to, the chip an instrument is for
+//   chipOf(voice), insChip(ins, song) the chip a voice belongs to, the chip an instrument is for
+//   bankLabel                        { bank: label } for a bank several chips share (else the first chip's)
+//   sampleInfo                       what the instrument editor says about a sample
 //   insLabel(ins)                    an instrument's short name (1-F, S1-SF…)
 //   lastColumn(voice)                the tracker's last column for that voice
 //   rates                            [{ hz, fps, label }]: frame rates the player runs at (fps: exact)
@@ -37,8 +39,9 @@ import { GB } from './gb.js';
 import { MSXMUSIC } from './msxmusic.js';
 import { SOUNDBLASTER } from './soundblaster.js';
 import { GENESIS } from './genesis.js';
+import { NEOGEO } from './neogeo.js';
 
-export const SYSTEMS = [MSX, MSXMUSIC, PCE, NES, GB, SMS, GENESIS, SOUNDBLASTER, ZX, CPC, ST];
+export const SYSTEMS = [MSX, MSXMUSIC, PCE, NES, GB, SMS, GENESIS, NEOGEO, SOUNDBLASTER, ZX, CPC, ST];
 // each system's example songs (web/songs; made by tools/make_songs.mjs):
 // [file, title, what it shows]
 const EXAMPLES = {
@@ -56,6 +59,8 @@ const EXAMPLES = {
     ['sms_coastline.stk', 'Coastline', 'Three square voices in harmony, white and periodic noise drums, volume slides']],
   genesis: [['md_neon_highway.mdk', 'Neon Highway', 'Four-operator FM slap bass, brass and e-piano, DAC sample drums, PSG arpeggios'],
     ['md_iron_citadel.mdk', 'Iron Citadel', 'A full-feedback FM guitar in power chords, an orchestra hit, DAC kick and crash']],
+  neogeo: [['neo_steel_tempest.ngk', 'Steel Tempest', 'Six ADPCM-A drum voices at once, an ADPCM-B orchestra hit pitched to the chords, FM slap bass and brass, SSG arpeggios'],
+    ['neo_moonlit_dojo.ngk', 'Moonlit Dojo', 'A choir sample on the ADPCM-B voice playing the melody (vibrato, slides), taiko and a shout, FM koto, an SSG envelope pad']],
   soundblaster: [['sb_dungeon_crawl.sbk', 'Dungeon Crawl', 'The OPL3\'s waveforms: a square lead, log-saw bass, half-sine organ, a harp'],
     ['sb_midnight_office.sbk', 'Midnight Office', 'A swung lounge piece: e-piano, an additive vibraphone, a sax, walking bass']],
   zx: [['zx_speccy_sprint.ztk', 'Speccy Sprint', 'Fast one-voice chord arpeggios, an envelope buzz bass with drums in its gaps'],

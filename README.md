@@ -3,8 +3,9 @@
 **Website, downloads and audio demos:** https://dayokun1991-collab.github.io/msxtrack/
 
 **Polychip** is the desktop and browser studio that grew out of it: the same
-editor for 11 systems (MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master
-System, Mega Drive, Sound Blaster, ZX Spectrum 128, Amstrad CPC, Atari ST).
+editor for 12 systems (MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master
+System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC,
+Atari ST).
 See [Polychip](#polychip-web-version) below.
 
 MSXTRACK is a music tracker that runs **on the MSX itself**. It is a 16KB ROM
@@ -456,6 +457,7 @@ shows), each written to use what that system's chips do:
 | Game Boy | Link Cable Funk, Rainy Route | the wave voice as slap bass, bends, short-mode noise; a drawn-wave pad, noise rain |
 | Master System | Sky Arena, Coastline | bass from periodic noise following its note; white and periodic noise drums |
 | Mega Drive | Neon Highway, Iron Citadel | 4-operator FM slap bass, brass, e-piano, DAC drums; FM guitar power chords, an orchestra hit |
+| Neo Geo | Steel Tempest, Moonlit Dojo | six ADPCM-A drum voices at once, an ADPCM-B orchestra hit pitched to the chords, FM slap bass and brass; a choir sample playing the melody on ADPCM-B, taiko, FM koto, an SSG envelope pad |
 | Sound Blaster | Dungeon Crawl, Midnight Office | the OPL3's extra waveforms; vibraphone, sax and e-piano sounds with a swing groove |
 | ZX Spectrum 128 | Speccy Sprint, Lighthouse | one-voice chord arpeggios, buzz bass; the envelope as a triangle pad |
 | Amstrad CPC | Arcade Sunset, Gold Rush | the second effect column, envelope shapes per bar; portamento, chained instruments |
@@ -472,6 +474,7 @@ them as your own.
 | Game Boy | A, B pulse, C wave, D noise | `.GTK` | duty; waveform (C); noise 0–15 (+16 short) |
 | Master System / Game Gear | A–C square, D noise | `.STK` | D's noise kind 0–7 |
 | Mega Drive / Genesis | A–F YM2612 FM, G–I square, J noise | `.MDK` | FM sound; J's noise kind |
+| Neo Geo | A–C SSG, D–G YM2610 FM, H–M ADPCM-A, N ADPCM-B | `.NGK` | SSG: noise period; FM: the FM sound |
 | Sound Blaster (PC) | A–I YMF262 (OPL3) FM | `.SBK` | the FM sound |
 | ZX Spectrum 128, Amstrad CPC, Atari ST | A–C AY-3-8910 / YM2149 | `.ZTK`, `.CTK`, `.ATK` | noise period |
 
@@ -490,7 +493,18 @@ them as your own.
   frame (a buzz). Short noise drums, or a few volume steps, sound cleaner.
 * **Master System**: with the noise "following voice C" (D's noise kind 3 or
   7), C's period is the noise's pitch, so voice C is silent meanwhile.
-* **FM** (MSX-MUSIC, Mega Drive, Sound Blaster): an FM instrument's steps pick
+* **Neo Geo**: the YM2610's SSG plays like the MSX PSG (envelope and all,
+  at the chip's 2 MHz), its FM part like the Mega Drive's (four voices).
+  The SSG and the sample voices share the first instrument bank: an
+  instrument with a sample is a sample instrument, played on H–N. The song's
+  samples are encoded as the chip's ADPCM when it plays or exports: ADPCM-A
+  (H–M) plays a sample at a fixed 18.5 kHz, each voice with its own level
+  and panning, so six drums can ring at once; ADPCM-B (N) plays it at the
+  note's pitch (C-5 is its own speed), so arpeggios, slides and vibrato
+  work on it. The VGM file holds both sample memories. Two pitched sounds
+  are in the built-in kit for it (ORCH HIT, CHOIR). The samples are the
+  song's (4-bit, 7.7 kHz), so they are lo-fi next to a real Neo Geo game's.
+* **FM** (MSX-MUSIC, Mega Drive, Neo Geo, Sound Blaster): an FM instrument's steps pick
   one of the song's 32 FM sounds (the SND row), edited under the steps:
   algorithm, feedback and each operator's multiple, level, envelope rates,
   sustain level, waveform (OPL3: 8), tremolo, vibrato and key scaling, in the
@@ -533,7 +547,7 @@ the same page in an [Electron](https://www.electronjs.org/) window, with
   unsaved changes; **Don't Save** really throws them away, including the
   autosave
 * song files of every system (`.mtk`, `.ptk`, `.fmk`, `.ntk`, `.gtk`, `.stk`,
-  `.mdk`, `.sbk`, `.ztk`, `.ctk`, `.atk`), MIDI and `.rmi` files opening in it from the file manager
+  `.mdk`, `.ngk`, `.sbk`, `.ztk`, `.ctk`, `.atk`), MIDI and `.rmi` files opening in it from the file manager
   (once an installer or the AppImage has registered them; not a Steam
   install on Windows or Linux), from
   the command line (paths or `file://` URIs) or by dropping them on the

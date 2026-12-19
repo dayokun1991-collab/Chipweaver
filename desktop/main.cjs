@@ -34,7 +34,7 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 // the export formats the page may save, and their dialog filters
 const KINDS = Object.freeze(Object.assign(Object.create(null), {
   mtk: 'MSXTRACK song', ptk: 'PC Engine song', fmk: 'MSX-MUSIC song', ntk: 'NES song', gtk: 'Game Boy song', stk: 'Master System song',
-  mdk: 'Mega Drive song', sbk: 'Sound Blaster song', ztk: 'ZX Spectrum song', ctk: 'Amstrad CPC song', atk: 'Atari ST song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
+  mdk: 'Mega Drive song', ngk: 'Neo Geo song', sbk: 'Sound Blaster song', ztk: 'ZX Spectrum song', ctk: 'Amstrad CPC song', atk: 'Atari ST song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
 }));
 const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
 // the song files of the Studio's systems (web/js/systems/*.js fileExt; KINDS
@@ -42,7 +42,7 @@ const isKind = (k) => typeof k === 'string' && Object.hasOwn(KINDS, k);
 // (each one's first six bytes: what it is, whatever its name)
 const MAGICS = Object.freeze({
   MSXTRK: 'mtk', PCETRK: 'ptk', FMKTRK: 'fmk', NESTRK: 'ntk', 'GBTRK!': 'gtk', SMSTRK: 'stk',
-  'MDTRK!': 'mdk', SBLTRK: 'sbk', ZXSTRK: 'ztk', CPCTRK: 'ctk', ATSTRK: 'atk',
+  'MDTRK!': 'mdk', NEOTRK: 'ngk', SBLTRK: 'sbk', ZXSTRK: 'ztk', CPCTRK: 'ctk', ATSTRK: 'atk',
 });
 const SONGS = Object.freeze(Object.values(MAGICS));
 const isSong = (k) => SONGS.includes(k);
@@ -456,7 +456,7 @@ function about() {
   popupOpens();
   dialog.showMessageBox(win, {
     type: 'info', title: 'About Polychip', message: `Polychip ${app.getVersion()}`,
-    detail: 'A chiptune music tracker for 11 systems: MSX (PSG and Konami SCC), MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST.\n\n'
+    detail: 'A chiptune music tracker for 12 systems: MSX (PSG and Konami SCC), MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST.\n\n'
       + `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}.\n`
       + 'MP3 export: lamejs 1.2.1, under the GNU LGPL.\n'
       + 'The licenses are in the "licenses" folder of the program.',

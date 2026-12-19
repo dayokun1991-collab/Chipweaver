@@ -106,7 +106,8 @@ export function clampSelection() {
 export const voiceName = (v) => app.system.voiceNames[v] ?? '?';
 export const voiceCount = () => app.system.voiceCount(app);
 export const chipOf = (v) => app.system.chipOf(v);
-export const insChip = (i) => app.system.insChip(i);
+// (a system can tell by the instrument: on the Neo Geo one with a sample plays on the sample voices)
+export const insChip = (i) => app.system.insChip(i, app.song);
 export const chipVoices = (chip) => app.system.chips[chip].voices;
 export const chipLabel = (chip) => app.system.chips[chip].label;
 // a chip with a voice shown (an optional one may be off)

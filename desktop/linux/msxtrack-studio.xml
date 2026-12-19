@@ -38,6 +38,11 @@
     <glob pattern="*.mdk"/>
     <glob pattern="*.MDK"/>
   </mime-type>
+  <mime-type type="application/x-msxtrack-neogeo">
+    <comment>Neo Geo song</comment>
+    <glob pattern="*.ngk"/>
+    <glob pattern="*.NGK"/>
+  </mime-type>
   <mime-type type="application/x-msxtrack-soundblaster">
     <comment>Sound Blaster song</comment>
     <glob pattern="*.sbk"/>

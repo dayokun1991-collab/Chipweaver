@@ -58,6 +58,9 @@ export const KIT = [
   { name: 'CRASH', make: () => { const r = noise(5); let last = 0; return synth(0.53, (t) => { const n = r(); const y = (n - last) * 0.6 + n * 0.4; last = n; return y * Math.exp(-t * 4.5); }); } },
   { name: 'COWBELL', make: () => { let a = 0, b = 0; return synth(0.2, (t) => { a += 2 * Math.PI * 560 / SMP_RATE; b += 2 * Math.PI * 845 / SMP_RATE; return (Math.sign(Math.sin(a)) + Math.sign(Math.sin(b))) * 0.5 * Math.exp(-t * 18); }); } },
   { name: 'VOX HEY', make: () => { const r = noise(17); let ph = 0; return synth(0.25, (t) => { ph += 2 * Math.PI * (220 - 60 * t) / SMP_RATE; const f = Math.sin(ph) + 0.6 * Math.sin(ph * 3.1) + 0.4 * Math.sin(ph * 5.2); return (f * 0.5 + 0.15 * r()) * Math.min(1, t * 40) * Math.exp(-t * 6); }); } },
+  // pitched sounds (C-5): for a voice that plays a sample at the note's pitch (the Neo Geo's ADPCM-B)
+  { name: 'ORCH HIT', make: () => { const f = 523.25, ph = [0, 0, 0, 0, 0]; return synth(0.5, (t) => { let y = 0; [1, 1.5, 2, 3, 4].forEach((m, k) => { ph[k] += 2 * Math.PI * f * m * (1 + 0.004 * (k - 2)) / SMP_RATE; y += (((ph[k] / Math.PI) % 2) - 1) / (k + 1); }); return y * 0.45 * Math.min(1, t * 300) * Math.exp(-t * 7); }); } },
+  { name: 'CHOIR', make: () => { const f = 523.25; let ph = 0; return synth(0.53, (t) => { ph += 2 * Math.PI * f * (1 + 0.006 * Math.sin(2 * Math.PI * 5.5 * t)) / SMP_RATE; let y = 0; for (let h = 1; h <= 7; h++) { const hz = f * h, g = Math.exp(-(((hz - 700) / 260) ** 2)) + 0.6 * Math.exp(-(((hz - 1150) / 300) ** 2)) + 0.15; y += Math.sin(ph * h) * g / h; } return y * 0.7 * Math.min(1, t * 12) * Math.min(1, (0.53 - t) * 20); }); } },
 ];
 
 export function kitSample(k) { return toLevels(KIT[k].make()); }

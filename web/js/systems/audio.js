@@ -20,9 +20,10 @@ import { GbPlayer } from './gb.js';
 import { MmPlayer } from './msxmusic.js';
 import { SbPlayer } from './soundblaster.js';
 import { MdPlayer } from './genesis.js';
+import { NgPlayer } from './neogeo.js';
 
 export const PLAYERS = {
-  msx: MsxPlayer, pce: PcePlayer, sms: SmsPlayer, nes: NesPlayer, gb: GbPlayer, msxmusic: MmPlayer, soundblaster: SbPlayer, genesis: MdPlayer,
+  msx: MsxPlayer, pce: PcePlayer, sms: SmsPlayer, nes: NesPlayer, gb: GbPlayer, msxmusic: MmPlayer, soundblaster: SbPlayer, genesis: MdPlayer, neogeo: NgPlayer,
   zx: ayPlayer(1773400, { 50: 50.021 }), cpc: ayPlayer(1000000, { 50: 50.08 }), atarist: ayPlayer(2000000, { 50: 50.053, 60: 60 }),
 };
 

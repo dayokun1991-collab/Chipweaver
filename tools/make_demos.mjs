@@ -25,6 +25,11 @@ const ARRANGE = {
     lead: [0, F(M.LEAD)], lead2: [0, F(M.BRASS)], bass: [1, F(M.SYNBASS)], pad: [2, F(M.STRINGS)], chord: [[3, 4], F(M.EPIANO)],
     kick: [5, F(M.KICK)], arp: [6, 'arp'], snare: [9, P.SNARE], hat: [9, P.HIHAT],
   },
+  // (its own SSG arpeggios: instruments 2 and 3; sample drums 8-15)
+  neogeo: {
+    lead: [3, F(M.LEAD)], lead2: [3, F(M.BRASS)], echo: [0, P.LEAD], arp: [1, 'arp'], arpMaj: 2, arpMin: 3, bass: [4, F(M.SYNBASS)], pad: [5, F(M.STRINGS)],
+    chord: [[6], F(M.EPIANO)], bell: [13, 15], kick: [7, 8], snare: [8, 9], hat: [9, 11],
+  },
   soundblaster: {
     lead: [0, M.LEAD], lead2: [0, M.BRASS], bass: [1, M.BASS], pad: [2, M.STRINGS], chord: [[3, 4, 5], M.PIANO], bell: [6, M.BELL],
     kick: [7, M.KICK], snare: [8, M.SNARE], hat: [8, M.HIHAT],
@@ -39,7 +44,7 @@ const TUNE2 = [['A4', 0], ['C5', 2], ['E5', 4], ['A5', 8], ['G5', 12], ['F5', 16
 for (const [id, a] of Object.entries(ARRANGE)) {
   const sys = systemById(id), s = sys.newSong();
   // (16 letters at most)
-  s.name = { nes: 'NES DEMO', gb: 'GAME BOY DEMO', sms: 'SMS DEMO', msxmusic: 'MSX-MUSIC DEMO', genesis: 'MEGA DRIVE DEMO', soundblaster: 'SB DEMO' }[id] || `${id.toUpperCase()} DEMO`.slice(0, 16);
+  s.name = { nes: 'NES DEMO', gb: 'GAME BOY DEMO', sms: 'SMS DEMO', msxmusic: 'MSX-MUSIC DEMO', genesis: 'MEGA DRIVE DEMO', neogeo: 'NEO GEO DEMO', soundblaster: 'SB DEMO' }[id] || `${id.toUpperCase()} DEMO`.slice(0, 16);
   s.speed = 6;
   s.patlen = 64;
   const put = (p, r, [v, ins], note) => s.setCell(p, r, v, { note, ins, vol: null, fx: null, param: 0 });
@@ -47,7 +52,7 @@ for (const [id, a] of Object.entries(ARRANGE)) {
     CHORDS.forEach(([root, iv], bar) => {
       const r0 = bar * 16, b = n(root);
       for (let k = 0; k < 16; k += 2) put(p, r0 + k, a.bass, k % 4 ? b + 12 : b);
-      if (arps && a.arp) put(p, r0, [a.arp[0], iv[1] === 3 ? P.ARPMIN : P.ARPMAJ], b + 24);
+      if (arps && a.arp) put(p, r0, [a.arp[0], iv[1] === 3 ? a.arpMin ?? P.ARPMIN : a.arpMaj ?? P.ARPMAJ], b + 24);
       if (arps && a.chord) a.chord[0].forEach((v, k) => { for (const r of [0, 6, 12]) put(p, r0 + r, [v, a.chord[1]], b + 12 + iv[k]); });
       if (pad && a.pad) put(p, r0, a.pad, b + 12);
       for (let k = 0; k < 16; k += 4) put(p, r0 + k, k % 8 ? a.snare : a.kick, k % 8 ? n('C4') : n('C3'));
