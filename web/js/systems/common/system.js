@@ -30,5 +30,12 @@ export function makeSystem(o) {
     features: {},
     ...o,
   };
+  // 5xx-7xy set the AY's hardware envelope: on a chip without one they do nothing
+  const env = Object.values(o.chips).filter((c) => c.env), own = sys.fxHint;
+  sys.fxHint = (fx, v) => own(fx, v) ?? (fx >= 5 && fx <= 7 && !o.chips[o.chipOf(v)]?.env
+    ? ['(nothing)', `does nothing on this voice: the ${o.chips[o.chipOf(v)].label} has no hardware envelope`] : null);
+  const note = !env.length ? ` (not on the ${o.name}: no hardware envelope)`
+    : env.length < Object.keys(o.chips).length ? ` (only on the ${env.map((c) => c.label).join(' and ')} voices)` : '';
+  if (note) sys.helpNotes = { '5xx': note, '6xx': note, '7xy': note, ...sys.helpNotes };
   return sys;
 }

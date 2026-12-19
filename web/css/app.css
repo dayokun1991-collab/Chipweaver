@@ -88,7 +88,7 @@ input[type=number] { width: 4.5em; }
 body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .rk-row.drop-line { outline: 2px dashed var(--accent); background: rgba(255, 156, 40, .15); }
 .rk-rows.drop-add { outline: 2px dashed var(--play); outline-offset: 2px; }
-.ins-list button b { color: var(--c); }
+.ins-list button b { color: var(--ink); border-bottom: 2px solid var(--c); }
 .lib-cats { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 4px; }
 .lib-cats button { font-size: 11px; padding: 2px 6px; border-radius: 10px; }
 .lib-cats button[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); }
@@ -152,6 +152,7 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 /* piano roll */
 .pr-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
 .voices { display: inline-flex; border: 1px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.pr-bar .voices { flex-wrap: wrap; max-width: 100%; }   /* (14 voices on a phone: they wrap, none is cut off) */
 .voices button { border: 0; border-radius: 0; padding: 3px 10px; font-weight: 700; font-size: 11.5px; color: var(--muted); }
 .voices button[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
 .pr-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
@@ -257,7 +258,7 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .mx-strip { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 92px; padding: 6px; background: var(--win2); border: 1px solid var(--edge); border-radius: 4px; }
 .mx-strip.master { margin-left: auto; border-color: #6b5530; }
 .mx-strip.muted { opacity: .55; }
-.mx-name { font-weight: 700; font-size: 11.5px; }
+.mx-name { font-weight: 700; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .mx-mid { display: flex; gap: 8px; align-items: stretch; height: 120px; }
 .mx-meter { width: 8px; background: #111; border-radius: 2px; position: relative; overflow: hidden; }
 .mx-meter i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, #6bd14f, #d9d14f 70%, #ff5d4d); transition: height .06s linear; }

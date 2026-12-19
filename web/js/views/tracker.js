@@ -2,7 +2,7 @@
 import { noteName, NOTE_OFF, clamp } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
-  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices,
+  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, insForVoice, voiceName, voiceCss, chipOf, insChip, chipLabel, chipVoices, voiceIns, silentOn,
   play, stop, insLabel, selectIns, keyOf, punctOf, feature, setScc } from '../core.js';
 
 const grid = $('grid');
@@ -98,7 +98,7 @@ function updateCursor(scroll = true) {
     // a screen reader hears where the cursor is and what is there
     if (document.activeElement === grid) {
       const cell = row.querySelector(`.cell[data-ch="${app.ch}"]`);
-      const say = `Row ${hex(app.row, 2)}, voice ${voiceName(app.ch)}: ${(cell?.textContent || '').replace(/[.·]+/g, ' ').trim() || 'empty'}`;
+      const say = `Row ${hex(app.row, 2)}, voice ${voiceName(app.ch)}: ${(cell?.textContent || '').replace(/[.·-]+/g, ' ').trim() || 'empty'}`;
       if ($('trk-say').textContent !== say) $('trk-say').textContent = say;
     }
     if (scroll) {
@@ -174,6 +174,8 @@ function setCell(fn) {
 
 export function enterNote(note) {
   if (!app.rec) return;
+  // (an instrument picked for another chip: the voice's own one, as when the cursor comes to it)
+  if (note !== NOTE_OFF && app.ins && insChip(app.ins) !== chipOf(app.ch)) { lastCh = -1; matchBank(); }
   setCell((c) => {
     c.note = note;
     if (note !== NOTE_OFF && app.ins) c.ins = app.ins;
@@ -217,7 +219,10 @@ function enterHex(d, setIns) {
     return;
   }
   const put = () => setCell((c) => {
-    if (col === 1) { c.ins = d; if (d) setIns(insForVoice(d, app.ch)); }
+    if (col === 1) {
+      c.ins = d;
+      if (d) { const i = voiceIns(app.ch, d); setIns(i); const why = silentOn(i, app.ch); if (why) showStatus(why); }
+    }
     else if (col === 2) c.vol = d;
     else {
       if (c.fx == null) { c.fx = 0; c.param = 0; }
@@ -285,7 +290,10 @@ function paste(whole) {
   // a pattern with notes on the MSX's SCC voices: they are shown and played
   if (whole && feature('scc') && !app.scc && app.song.usesScc?.()) { setScc(true); showStatus('Pasted; the pattern has SCC notes, so voices D–H are on'); return; }
   // a track on another chip's voice: the same numbers, that chip's instruments
-  showStatus(!whole && app.clipTrack.chip && app.clipTrack.chip !== chipOf(app.ch) ? `Pasted; its instruments are now ${chipLabel(chipOf(app.ch))} ones` : 'Pasted');
+  // (two chips sharing a bank: the numbers stay those instruments, which may not play here)
+  const ch = app.ch, bad = whole ? 0 : app.clipTrack.filter((c) => c.ins && c.note && c.note !== NOTE_OFF && silentOn(voiceIns(ch, c.ins), ch)).length;
+  if (bad) showStatus(`Pasted; ${bad} note${bad > 1 ? 's' : ''} use${bad > 1 ? '' : 's'} instruments that are silent on voice ${voiceName(ch)}`);
+  else showStatus(!whole && app.clipTrack.chip && app.clipTrack.chip !== chipOf(app.ch) && app.system.chips[app.clipTrack.chip].bank !== app.system.chips[chipOf(app.ch)].bank ? `Pasted; its instruments are now ${chipLabel(chipOf(app.ch))} ones` : 'Pasted');
 }
 
 function transpose(semis) {

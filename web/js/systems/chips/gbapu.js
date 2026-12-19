@@ -50,8 +50,15 @@ export class GbApu {
     const n = r[0x12], div = n & 7;
     return (div ? div * 16 : 8) << (n >> 4);
   }
+  // a voice's output: its DAC turns 0…15 into +…−, around the middle; a DAC
+  // that is off gives the middle (so a note ended by turning it off does not thump)
   level(c) {
-    if (!this.on[c] || !(this.reg[0x16] & 0x80)) return 0;
+    const r = this.reg;
+    if (!(r[0x16] & 0x80) || !(c === 2 ? r[0x0a] & 0x80 : r[[2, 7, 0, 0x11][c]] & 0xf8)) return 0;
+    return 7.5 - this.digital(c);
+  }
+  digital(c) {
+    if (!this.on[c]) return 0;
     const r = this.reg;
     if (c < 2) return DUTY[r[c * 5 + 1] >> 6][this.seq[c]] ? this.vol[c] : 0;
     if (c === 2) { const b = r[0x20 + (this.seq[2] >> 1)]; return (this.seq[2] & 1 ? b & 15 : b >> 4) >> WAVE_SHIFT[(r[0x0c] >> 5) & 3]; }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Polychip</title>
-<meta name="description" content="Make chiptune music and sound effects in your browser for 12 systems (MSX, NES, Game Boy, PC Engine, Master System, Mega Drive, Neo Geo and more) with a playlist, channel rack, piano roll and mixer. VGM, WAV and MP3 export.">
+<meta name="description" content="Make chiptune music and sound effects in your browser for 12 systems (MSX, NES, Game Boy, PC Engine, Master System, Mega Drive, Neo Geo and more) with a playlist, channel rack, piano roll and mixer. VGM, WAV, MP3 and MIDI export, MIDI import, and a playable MSX ROM.">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -88,8 +88,8 @@
         <summary>Sound library</summary>
         <div class="lib-cats" id="lib-cats" role="group" aria-label="Sound types"></div>
         <div class="lib-list" id="lib-list" role="listbox" aria-label="Library sounds"></div>
-        <button id="lib-file-btn" class="lib-file-btn" title="Show the instruments of another .MTK song here, to hear and use them">Sounds from a .MTK file…</button>
-        <input type="file" id="lib-file" accept=".mtk,.MTK" hidden>
+        <button id="lib-file-btn" class="lib-file-btn" title="Show the instruments of another song (.MTK, .ZTK, .CTK or .ATK) here, to hear and use them">Sounds from a song file…</button>
+        <input type="file" id="lib-file" accept=".mtk,.MTK,.ztk,.ZTK,.ctk,.CTK,.atk,.ATK" hidden>
         <p class="note">Click a sound to hear it. <b>Use</b> (or double-click) puts it in the selected instrument, <span id="lib-target"></span>. Undo brings the old one back.</p>
       </details>
       <details open>

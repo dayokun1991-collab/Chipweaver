@@ -1,5 +1,5 @@
 // Shared state, audio, undo and storage for all the windows of Polychip.
-import { clamp, MAXPAT, SCCINS, I_SHAPE } from './mtk.js';
+import { clamp, MAXPAT, SCCINS, I_SHAPE, I_LEN } from './mtk.js';
 import { sccDefaults } from './sccdefaults.js';
 import { DEFAULT_SYSTEM, systemById, SYSTEMS, systemOfFile, SONG_EXTS } from './systems/index.js';
 
@@ -128,6 +128,13 @@ export function chipRange(chip) {
   const vs = chipVoices(chip);
   return vs.length > 1 ? `${voiceName(vs[0])}–${voiceName(vs[vs.length - 1])}` : voiceName(vs[0]);
 }
+// an instrument a voice cannot play (two chips sharing a bank: the Neo Geo's
+// SSG and sample instruments): what to tell, or ''
+export function silentOn(i, v) {
+  if (!i || insChip(i) === chipOf(v)) return '';
+  const c = insChip(i), name = app.song.insName(i);
+  return `${chipLabel(c)} instrument ${insLabel(i)}${name ? ` (${name})` : ''} is silent on voice ${voiceName(v)}: it plays on ${chipRange(c)}`;
+}
 // the MSX's Konami SCC (its waveforms and the like)
 export const isSccVoice = (v) => chipOf(v) === 'scc';
 export const isSccIns = (i) => insChip(i) === 'scc';
@@ -251,6 +258,12 @@ export async function jam(note, voice, cut = 0xff, ins = app.ins, byte = null) {
 export function previewVoice(i = app.ins) {
   const sv = app.system.sampleVoice, chip = insChip(i);
   if (sv != null && app.song.insByte(i, I_SHAPE) >> 4 && app.system.chipOf(sv) === chip) return sv;
+  // (a noise drum: on the chip's voice with noise, when its first voice has none)
+  const nv = app.system.chips[chip].noiseVoice, len = Math.max(1, Math.min(16, app.song.insByte(i, I_LEN)));
+  if (nv != null) {
+    const steps = Array.from({ length: len }, (_, k) => ({ f: app.song.stepByte(i, k, 4), vol: app.song.stepByte(i, k, 0) }));
+    if (steps.some((s) => s.f & 2) && !steps.some((s) => s.f & 1 && s.vol)) return nv;
+  }
   return firstVoiceOf(chip);
 }
 // rebuild a box's controls (fn) and give the focus back to the control in the

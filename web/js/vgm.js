@@ -95,8 +95,24 @@ export function gd3(tags) {
 
 // songData: the Song's bytes; returns { vgm: Uint8Array, seconds, loopSeconds }
 // (the AY machines: clock, ayType (0 AY-3-8910, 0x10 YM2149), fps, system)
+// (the loop needs the voices playing the same: what the PSG and SCC voices that
+// are heard play, from the registers)
+export function psgState(e) {
+  const r = e.reg, s = [];
+  for (let ch = 0; ch < 3; ch++) {
+    const v = r[8 + ch] & 31, mix = (r[7] >> ch) & 9;
+    s.push(v && mix !== 9 ? `${v},${r[ch * 2]},${r[ch * 2 + 1] & 15},${mix}${mix & 8 ? '' : `,${r[6] & 31}`}${v & 16 ? `,${r[11]},${r[12]},${r[13]}` : ''}` : '-');
+  }
+  if (e.sccReg) {
+    for (let k = 0; k < 5; k++) {
+      const v = e.sccReg[10 + k] & 15;
+      s.push(v && e.sccReg[15] & (1 << k) ? `${v},${e.sccReg[k * 2]},${e.sccReg[k * 2 + 1] & 15},${(e.sccWave[Math.min(k, 3)] || []).join(',')}` : '-');
+    }
+  }
+  return s.join(';');
+}
 export function makeVgm(songData, { hz = 60, title = '', date = '', clock = MSX_PSG_CLOCK, ayType = 0, fps = 0, system = 'MSX' } = {}) {
-  const { frames, loopStart } = playFrames(songData);
+  const { frames, loopStart } = playFrames(songData, { state: psgState });
   if (clock !== MSX_PSG_CLOCK) for (const f of frames) f.regs = scaledRegs(f.regs, clock);
   const perFrame = VGM_RATE / (fps || (hz === 50 ? 50.159 : 59.923));
   const cmd = [];

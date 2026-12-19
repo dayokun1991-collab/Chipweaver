@@ -35,7 +35,7 @@ export const SMS = makeSystem({
   title: 'Sega Master System / Game Gear – SN76489',
   chips: {
     psg: {
-      label: 'PSG', name: 'SN76489', voices: [0, 1, 2, 3], bank: 0, count: 15, stepFlags: [1, 2, 8],
+      label: 'PSG', name: 'SN76489', voices: [0, 1, 2, 3], noiseVoice: 3, bank: 0, count: 15, stepFlags: [1, 2, 8],
       byteRow: { label: 'NOI', max: 7, title: 'Voice D\'s noise 0-7: 0-2 high, middle, low; 3 at voice C\'s pitch; add 4 for white noise (else periodic)' },
     },
   },

@@ -1,7 +1,7 @@
 // Sample drums: sounds played through a PSG volume register (4-bit levels,
 // 128 samples a frame = 7680 Hz on a 60 Hz MSX). A built-in drum kit made
 // here, and conversion of any audio (e.g. a WAV file) to the PSG levels.
-import { SMPMAX } from './mtk.js';
+import { SMPMAX, SMPBASE, SMPDATA } from './mtk.js';
 
 export const SMP_PER_FRAME = 128;
 export const SMP_RATE = SMP_PER_FRAME * 59.923;      // samples a second at 60 Hz
@@ -65,3 +65,18 @@ export const KIT = [
 ];
 
 export function kitSample(k) { return toLevels(KIT[k].make()); }
+
+// a song's sample k as audio (-1…1) at SMP_RATE, centred on 0: for a chip that
+// plays samples as sound (not as the PSG's levels). Its last levels fade to the
+// PSG's 0, its lowest level; here they fade to the middle, or the sample would
+// end with a thump.
+export function sampleAudioOf(d, k) {
+  const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8), base = SMPDATA + k * (SMPMAX / 2);
+  const x = new Float32Array(L);
+  for (let i = 0; i < L; i++) x[i] = levelToAudio((d[base + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15);
+  let mean = 0; for (const v of x) mean += v / Math.max(1, L);
+  for (let i = 0; i < L; i++) x[i] -= mean;
+  const F = Math.min(24, L >> 2), from = L > F ? x[L - F - 1] : 0;
+  for (let i = L - F, n = F; i < L; i++, n--) x[i] = from * n / (F + 1);
+  return x;
+}

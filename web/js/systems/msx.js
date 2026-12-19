@@ -39,13 +39,14 @@ export const MSX = {
   voiceTitle: (chip) => (chip === 'scc' ? 'SCC voice' : 'MSX voice'),
   // an effect that means something else on a voice: [name, description]
   fxHint(fx, v) {
+    if (fx >= 5 && fx <= 7 && v >= 3) return ['(nothing)', 'does nothing on this voice: the SCC has no hardware envelope'];
     if (fx !== 8 || v < 3) return null;      // on the SCC voices the noise number is the waveform number
     return v === 7 ? ['Waveform', 'does nothing on voice H: the SCC chip gives H the same waveform as G (set it on G)']
       : ['Waveform', 'waveform xx (20 or more = the instrument\'s)'];
   },
   rackNote: 'Each channel plays one instrument on one of the MSX voices (A–C, and the SCC voices D–H when the SCC is on). Channels on the same voice share it: one note at a time.',
   // more about an effect in the help (by its code)
-  helpNotes: { '8xx': '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' },
+  helpNotes: { '8xx': '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)', '5xx': ' (on the PSG voices A–C)', '6xx': ' (on the PSG voices A–C)', '7xy': ' (on the PSG voices A–C)' },
   // the rack of an empty song: instruments to start with, on a voice and note
   defaultRack: [
     { ins: 6, voice: 2, note: 25 }, { ins: 7, voice: 2, note: 37 }, { ins: 8, voice: 2, note: 61 },

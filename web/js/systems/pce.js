@@ -13,7 +13,7 @@ export const PCE = {
   title: 'PC Engine / TurboGrafx-16 – HuC6280',
   chips: {
     huc: {
-      label: 'HuC', name: 'HuC6280', voices: [0, 1, 2, 3, 4, 5], bank: SCCINS, count: NINS - 1,
+      label: 'HuC', name: 'HuC6280', voices: [0, 1, 2, 3, 4, 5], noiseVoice: 4, bank: SCCINS, count: NINS - 1,
       // wavetable instruments; step flags: tone, noise (voices E, F), fine pitch
       wave: true, waveLevels: 32, stepFlags: [1, 2, 8],
       waveTitle: 'Waveform 0-31 for this step (with N on voices E and F: the noise pitch, 0-31)',
@@ -35,7 +35,7 @@ export const PCE = {
     if (fx >= 5 && fx <= 7) return ['(nothing)', 'the PC Engine has no hardware envelope'];
     return null;
   },
-  helpNotes: { '8xx': '. On the PC Engine: waveform xx (or, on E and F with noise, the noise pitch)', '5xx': ' (not on the PC Engine)', '6xx': ' (not on the PC Engine)', '7xx': ' (not on the PC Engine)' },
+  helpNotes: { '8xx': '. On the PC Engine: waveform xx (or, on E and F with noise, the noise pitch)', '5xx': ' (not on the PC Engine)', '6xx': ' (not on the PC Engine)', '7xy': ' (not on the PC Engine)' },
   defaultRack: [
     { ins: SCCINS + 13, voice: 4, note: 25 }, { ins: SCCINS + 14, voice: 5, note: 49 }, { ins: SCCINS + 15, voice: 5, note: 49 },
     { ins: SCCINS + 6, voice: 3, note: 25 }, { ins: SCCINS + 2, voice: 0, note: 49 },

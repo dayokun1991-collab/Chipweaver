@@ -93,7 +93,7 @@ export const GB = makeSystem({
   title: 'Game Boy (DMG) – four voices',
   chips: {
     apu: {
-      label: 'APU', name: 'Game Boy', voices: [0, 1, 3], bank: 0, count: 15, stepFlags: [1, 2, 8],
+      label: 'APU', name: 'Game Boy', voices: [0, 1, 3], noiseVoice: 3, bank: 0, count: 15, stepFlags: [1, 2, 8],
       byteRow: { label: 'DTY', max: 31, title: 'On A and B the duty 0-3 (12.5, 25, 50, 75%); on D the noise 0-15 (0 highest), +16 for the short kind' },
     },
     wave: {

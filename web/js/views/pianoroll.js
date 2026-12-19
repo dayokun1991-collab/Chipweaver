@@ -423,7 +423,7 @@ gridCv.addEventListener('pointerdown', (e) => {
     select([h.row]);
   }
   const startCol = h.row, startNote = h.note;
-  const drawCell = { note: h.note, ins: app.ins, vol: null, fx: null, param: 0 };
+  const drawCell = { note: h.note, ins: insForVoice(app.ins, v), vol: null, fx: null, param: 0 };
   let last = '';
   draw();
   const moveFn = (ev) => {

@@ -15,7 +15,8 @@ const KNOBS = {
     get: () => ib(I_LEN), set: (v) => app.song.setInsLen(app.ins, v), text: (v) => v,
   },
   loop: {
-    label: 'Loop', min: -1, get max() { return Math.max(0, ib(I_LEN) - 1); }, def: -1,   // a step of the sound title: 'After the last step, go back to this step (hold: stay on the last step)',
+    label: 'Loop', min: -1, get max() { return Math.max(0, ib(I_LEN) - 1); }, def: -1,   // (a step of the sound)
+    title: 'After the last step, go back to this step (hold: stay on the last step)',
     get: () => (ib(I_LOOP) < 16 && ib(I_LOOP) < ib(I_LEN) ? ib(I_LOOP) : -1), set: (v) => setIb(I_LOOP, v < 0 || v >= ib(I_LEN) ? 255 : v),
     text: (v) => (v < 0 ? 'hold' : `→ ${hex(v, 1)}`),
   },

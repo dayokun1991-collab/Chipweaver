@@ -26,7 +26,7 @@ export class NesApu {
     this.ram = new Uint8Array(0x10000);
     this.len = new Int32Array(4);              // length counters (only 0 or not: the driver halts them)
     this.timer = new Float64Array(5).fill(1);
-    this.seq = new Int32Array(4);
+    this.seq = Int32Array.from([0, 0, 15, 0]);  // (the triangle starts at its 0 step: no thump at the start)
     this.lfsr = 1;
     this.enabled = 0;
     // DPCM

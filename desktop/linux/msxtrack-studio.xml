@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Polychip song files, for shared-mime-info: so a file manager knows
      a .ptk file is application/x-msxtrack-pce and opens it in the program.
-     Install with: xdg-mime install --novendor msxtrack-studio.xml -->
+     Install with xdg-mime install (and its no-vendor option). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-msxtrack">
     <comment>MSXTRACK song</comment>
@@ -62,5 +62,10 @@
     <comment>Atari ST song</comment>
     <glob pattern="*.atk"/>
     <glob pattern="*.ATK"/>
+  </mime-type>
+  <mime-type type="audio/x-rmid">
+    <comment>RIFF MIDI file</comment>
+    <glob pattern="*.rmi"/>
+    <glob pattern="*.RMI"/>
   </mime-type>
 </mime-info>

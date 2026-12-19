@@ -75,6 +75,8 @@ export class PceSong extends Song {
       if (!d[o + I_SPEED]) d[o + I_SPEED] = 1;
     }
     scrub(p.data);
+    // (the first bank is not the PC Engine's: as its files keep it, empty)
+    for (let i = 1; i < NINS; i++) { const o = p.insOffset(i); p.data.fill(0, o, o + INSSZ); }
     return p;
   }
 }

@@ -9,8 +9,8 @@ import { songClass, engineClass, putInstruments, exactPer } from './common/voice
 import { VPlayer, makeDriverVgm } from './common/driver.js';
 import { psgStarters, psgRack } from './common/starters.js';
 import { NesApu, NES_CLOCK, NES_PAL_CLOCK, dmcRates } from './chips/nesapu.js';
-import { SMPBASE, SMPDATA, SMPMAX, NSMP } from '../mtk.js';
-import { levelToAudio, SMP_RATE } from '../samples.js';
+import { SMPBASE, NSMP } from '../mtk.js';
+import { sampleAudioOf, SMP_RATE } from '../samples.js';
 
 const VOICES = 5, BANKS = [0, 0, 0, 0, 0];
 const RATES = { 60: 60.0988, 50: 50.007 };
@@ -20,13 +20,22 @@ export const NesEngine = engineClass({ voices: VOICES, banks: BANKS, sampleVoice
 // the song's sample drums as DPCM (1-bit steps) at one speed, from C000h,
 // each at a 64-byte boundary: { data, at: [k] -> { addr, len } }
 const DPCM_RATE = 9;                              // 11186 Hz (NTSC)
+// the DPCM speed nearest to a note's pitch (C-5 plays a sample at DPCM_RATE;
+// the chip's 16 speeds are not a semitone apart)
+function dpcmRate(note, ratio) {
+  const rates = dmcRates(ratio === 1 ? NES_CLOCK : NES_PAL_CLOCK), want = Math.log2(rates[DPCM_RATE]) - (note - 49) / 12;
+  let best = 0;
+  for (let k = 1; k < 16; k++) if (Math.abs(Math.log2(rates[k]) - want) < Math.abs(Math.log2(rates[best]) - want)) best = k;
+  return best;
+}
 export function dpcmSamples(d, clock = NES_CLOCK) {
   const rate = clock / dmcRates(clock)[DPCM_RATE], out = [], at = [];
   let addr = 0;
   for (let k = 1; k < NSMP; k++) {
     const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8);
     if (!L) continue;
-    const lv = (i) => levelToAudio((d[SMPDATA + k * (SMPMAX / 2) + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15);
+    // (centred: the sample starts and ends at the level each note starts it at)
+    const src = sampleAudioOf(d, k), lv = (i) => src[i];
     // (the chip plays 16n + 1 bytes: the length rounded up, the end padded
     // with bits that keep the level)
     const n = Math.floor(L * rate / SMP_RATE), bytes = Math.min(4081, Math.ceil((Math.ceil(n / 8) - 1) / 16) * 16 + 1);
@@ -109,7 +118,7 @@ export class NesDriver {
         this.trig[4] = v.smpTrig;
         if (s && !v.mute) {
           w.push([0xb4, 0x15, 0x0f]);
-          set(0x10, Math.max(0, Math.min(15, DPCM_RATE + v.note - 49)), true);
+          set(0x10, dpcmRate(v.note, ratio), true);
           set(0x12, s.a, true); set(0x13, s.l, true);
           set(0x11, 0x40, true);                       // (the level the samples were made from)
           w.push([0xb4, 0x15, 0x1f]);
@@ -137,7 +146,7 @@ export const NES = makeSystem({
   title: 'NES / Famicom – 2A03 APU',
   chips: {
     apu: {
-      label: 'APU', name: '2A03', voices: [0, 1, 2, 3, 4], bank: 0, count: 15, stepFlags: [1, 2, 8], samples: true,
+      label: 'APU', name: '2A03', voices: [0, 1, 2, 3, 4], noiseVoice: 3, bank: 0, count: 15, stepFlags: [1, 2, 8], samples: true,
       byteRow: { label: 'DTY', max: 31, title: 'On A and B the duty 0-3 (12.5, 25, 50, 75%); on D the noise 0-15 (0 highest), +16 for the short kind' },
     },
   },

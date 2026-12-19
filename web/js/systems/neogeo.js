@@ -14,8 +14,8 @@ import { Opn2Writer, putFmStarters, panBits } from './common/fm.js';
 import { fmChip, fmExport } from './common/fmsystem.js';
 import { YM2610, YM2610_CLOCK, ADPCMA_RATE, ADPCMB_BASE, encodeAdpcmA, encodeAdpcmB } from './chips/ym2610.js';
 import { scaledRegs } from '../psg.js';
-import { NINS, NSMP, SMPBASE, SMPDATA, SMPMAX, TOTAL, I_SHAPE } from '../mtk.js';
-import { levelToAudio, SMP_RATE, kitSample } from '../samples.js';
+import { NINS, NSMP, SMPBASE, SMPDATA, SMPMAX, TOTAL, I_SHAPE, I_EMODE } from '../mtk.js';
+import { sampleAudioOf, SMP_RATE, kitSample } from '../samples.js';
 
 const VOICES = 14, FM0 = 3, A0 = 7, B = 13;
 const BANKS = [0, 0, 0, SCCINS, SCCINS, SCCINS, SCCINS, 0, 0, 0, 0, 0, 0, 0];
@@ -33,16 +33,7 @@ export class NgEngine extends Base {
 
 // a sample (4-bit levels at SMP_RATE) as audio at a rate
 function sampleAudio(d, k, rate) {
-  const L = d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8), base = SMPDATA + k * (SMPMAX / 2);
-  const src = new Float32Array(L);
-  for (let i = 0; i < L; i++) src[i] = levelToAudio((d[base + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15);
-  // (the levels sit around the middle of the PSG's range: centred again)
-  let mean = 0; for (const x of src) mean += x / Math.max(1, L);
-  for (let i = 0; i < L; i++) src[i] -= mean;
-  // (a sample's last levels fade to the PSG's 0, its lowest level, not its
-  // middle: they go to the middle here, or every sample ends with a thump)
-  const F = Math.min(24, L >> 2), from = L > F ? src[L - F - 1] : 0;
-  for (let i = L - F, k = F; i < L; i++, k--) src[i] = from * k / (F + 1);
+  const src = sampleAudioOf(d, k), L = src.length;
   if (rate === SMP_RATE) return src;
   const n = Math.floor(L * rate / SMP_RATE), out = new Float32Array(n);
   for (let i = 0; i < n; i++) { const t = i * SMP_RATE / rate, j = Math.floor(t), f = t - j; out[i] = (src[j] || 0) * (1 - f) + (src[j + 1] || 0) * f; }
@@ -199,6 +190,9 @@ const SAMPLE_STARTERS = [['KICK', 0], ['SNARE', 1], ['CLAP', 2], ['HIHAT', 3], [
 export function putNeoStarters(s) {
   s.data.fill(0, s.insOffset(1), s.insOffset(NINS));
   putInstruments(s, 0, [...SSG_STARTERS, ...SAMPLE_STARTERS.map(([name]) => [name, 1, 0, [[15, 0, 0, 0, 0]]])]);
+  // (BUZZ BASS: the envelope as its sound, a saw following the note)
+  const buzz = SSG_STARTERS.findIndex(([name]) => name === 'BUZZ BASS') + 1;
+  s.setInsByte(buzz, I_SHAPE, 12); s.setInsByte(buzz, I_EMODE, 2);
   SAMPLE_STARTERS.forEach(([, kit], k) => {
     const slot = k + 1, i = SSG_STARTERS.length + 1 + k;
     s.setSample(slot, kitSample(kit));
@@ -241,7 +235,7 @@ export const NEOGEO = makeSystem({
   ],
   rackNote: 'Each channel plays one instrument on one voice: A–C the SSG, D–G the FM voices (F1–FF), H–M the ADPCM-A sample voices, N the ADPCM-B voice (instruments with a sample play on H–N). Channels on the same voice share it: one note at a time.',
   helpNotes: { '8xx': '. On an FM voice: FM sound xx (0-31; 20 or more = the instrument\'s); on the SSG: the noise period; on the sample voices: nothing' },
-  fxHint: (fx, v) => (fx !== 8 ? null : v >= FM0 && v < A0 ? ['FM sound', 'FM sound xx (0-31) for this voice'] : v >= A0 ? ['Nothing', 'does nothing on a sample voice'] : null),
+  fxHint: (fx, v) => (fx !== 8 ? null : v >= FM0 && v < A0 ? ['FM sound', 'FM sound xx (0-31) for this voice'] : v >= A0 ? ['(nothing)', 'does nothing on a sample voice'] : null),
   sampleInfo: 'Plays on the sample voices H–N: at its own speed on H–M (ADPCM-A, 18.5 kHz), at the note\'s pitch on N (ADPCM-B: C-5 is its own speed).',
   fileExt: 'ngk',
   fileKind: 'Neo Geo song',

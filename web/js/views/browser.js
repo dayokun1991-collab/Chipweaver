@@ -50,7 +50,7 @@ function renderInsList() {
   let h = '';
   for (let k = 1; k < 16; k++) {
     const i = bank + k;
-    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${insCss(i)}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(k, 1)}</b>${esc(app.song.insName(i)) || '&nbsp;'}</button>`;
+    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${insCss(i)}" data-i="${i}" tabindex="${i === app.ins || !(app.ins > bank && app.ins < bank + 16) && k === 1 ? 0 : -1}" style="--c:${insColor(i)}" aria-label="${hex(k, 1)}: ${esc(app.song.insName(i)) || 'unnamed'}"><b>${hex(k, 1)}</b>${esc(app.song.insName(i)) || '&nbsp;'}</button>`;
   }
   $('ins-list').innerHTML = h;
 }
@@ -77,7 +77,7 @@ function renderPatList() {
   for (let p = 0; p < MAXPAT; p++) {
     const empty = s.patternEmpty(p);
     if (empty && !uses[p] && p !== app.pat) continue;
-    h += `<button role="option" aria-selected="${p === app.pat}" class="${p === app.pat ? 'sel' : ''}" data-p="${p}" style="--c:${patColor(p)}" title="${uses[p] ? `used ${uses[p]}× in the playlist` : 'not in the playlist'}${empty ? ', empty' : ''}">Pattern ${hex(p)}<small>${uses[p] ? `×${uses[p]}` : '–'}</small></button>`;
+    h += `<button role="option" aria-selected="${p === app.pat}" class="${p === app.pat ? 'sel' : ''}" data-p="${p}" tabindex="${p === app.pat ? 0 : -1}" aria-label="Pattern ${hex(p)}, ${uses[p] ? `used ${uses[p]} times` : 'not in the playlist'}${empty ? ', empty' : ''}" style="--c:${patColor(p)}" title="${uses[p] ? `used ${uses[p]}× in the playlist` : 'not in the playlist'}${empty ? ', empty' : ''}">Pattern ${hex(p)}<small>${uses[p] ? `×${uses[p]}` : '–'}</small></button>`;
   }
   $('pat-list').innerHTML = h;
 }
@@ -147,6 +147,22 @@ $('ins-list').addEventListener('pointerdown', (e) => {
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
 });
+
+// the lists are listboxes: one tab stop, arrow keys move and pick
+function listKeys(list, pick) {
+  list.addEventListener('keydown', (e) => {
+    const bs = [...list.querySelectorAll('button')], at = bs.indexOf(document.activeElement);
+    if (at < 0) return;
+    const to = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: bs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = bs[Math.max(0, Math.min(bs.length - 1, to))];
+    pick(b);
+    list.querySelector(`[${b.dataset.i ? 'data-i' : 'data-p'}="${b.dataset.i ?? b.dataset.p}"]`)?.focus();
+  });
+}
+listKeys($('ins-list'), (b) => setIns(+b.dataset.i));
+listKeys($('pat-list'), (b) => { app.pat = +b.dataset.p; renderAll(); });
 
 $('pat-list').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -317,7 +333,9 @@ $('lib-file').addEventListener('change', async (e) => {
 // show the instruments of another song in the library (it does not load that song)
 export function loadLibraryFile(buf, fileName) {
   let s;
-  try { s = Song.fromMTK(buf); } catch (err) { showStatus(err.message); return 0; }
+  // (an MSX song, or a song of this system: the ZX, CPC and ST keep their PSG sounds in the same place)
+  const b = new Uint8Array(buf);
+  try { s = app.system.fileExt !== 'mtk' && app.system.isSongFile?.(b) ? app.system.songFromFile(b) : Song.fromMTK(buf); } catch (err) { showStatus(err.message); return 0; }
   lib.fileSounds = [];
   for (let i = 1; i < 16; i++) {
     const bytes = s.data.slice(s.insOffset(i), s.insOffset(i) + INSSZ);
@@ -327,7 +345,7 @@ export function loadLibraryFile(buf, fileName) {
     const k = bytes[I_SHAPE] >> 4, sample = k && s.sampleLength(k) ? s.getSample(k) : null;
     lib.fileSounds.push({ name: name || `INSTR ${hex(i, 1)}`, cat: 'file', bytes, sample });
   }
-  lib.file = fileName.replace(/\.mtk$/i, '').slice(0, 14).toUpperCase() || 'FILE';
+  lib.file = fileName.replace(/\.[a-z]{3}$/i, '').slice(0, 14).toUpperCase() || 'FILE';
   lib.cat = 'file'; lib.sel = -1;
   renderLibrary();
   showStatus(`${lib.fileSounds.length} sounds from ${fileName} – click to hear, Use to put one in instrument ${hex(app.ins, 1)}`);

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MSXTRACK – chiptune tracker for MSX</title>
-<meta name="description" content="An all-in-one chiptune and sound effect tracker that runs on every MSX, with a replayer for using songs in games.">
+<title>MSXTRACK and Polychip – chiptune trackers for MSX and 12 systems</title>
+<meta name="description" content="An all-in-one chiptune and sound effect tracker that runs on every MSX, with a replayer for using songs in games, and Polychip, its studio for 12 sound chips and systems in the browser and on the desktop.">
 <style>
   :root {
     --bg: #1b1d5e; --panel: #2a2d86; --ink: #f4f4ff; --muted: #c3c6f2;
@@ -74,12 +74,14 @@
 
   <section aria-labelledby="web">
     <h2 id="web">Polychip</h2>
-    <p>Make MSX music in your browser the way you would in FL Studio. Arrange pattern clips in the <strong>Playlist</strong>,
+    <p>Make chiptune music in your browser or on the desktop the way you would in FL Studio, for 12 systems:
+      MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128,
+      Amstrad CPC and Atari ST. Arrange pattern clips in the <strong>Playlist</strong>,
       program beats in the <strong>Channel rack</strong> step sequencer, draw melodies in the <strong>Piano roll</strong>,
-      and balance the 3 voices in the <strong>Mixer</strong>. Then export <strong>MP3 or WAV</strong>.</p>
-    <p>The sound engine is the cartridge's own, ported so that it writes exactly the same sound-chip registers frame by frame,
-      plus an emulation of the MSX sound chip. Songs are saved as <code>.MTK</code> files that load on a real MSX
-      and in the game replayer.</p>
+      and balance the voices in the <strong>Mixer</strong>. Then export <strong>MP3, WAV, VGM or MIDI</strong>, or import a MIDI file.</p>
+    <p>Each system has an emulation of its own sound chips. For the MSX the sound engine is the cartridge's own, ported so that
+      it writes exactly the same sound-chip registers frame by frame: its <code>.MTK</code> songs load on a real MSX
+      and in the game replayer, and the studio can export a playable MSX <code>.ROM</code>.</p>
     <figure class="wide"><img src="studio.png" width="1600" height="1000" alt="Polychip: playlist with pattern clips, the piano roll showing a melody, the mixer and channel settings"><figcaption>Playlist, piano roll, channel settings and mixer</figcaption></figure>
     <p><a class="btn" href="app/">Open Polychip</a></p>
   </section>

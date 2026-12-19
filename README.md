@@ -228,8 +228,8 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   * Click after the end to add the selected pattern, and click the ruler to
     set the loop point.
 * **Channel rack:** a step sequencer.
-  * Each channel is an instrument on one of the MSX's 3 voices, with a
-    default note.
+  * Each channel is an instrument on one of the system's voices (the MSX's
+    3 PSG voices, the NES's 5, the Neo Geo's 13...), with a default note.
   * Click or drag across steps to paint notes. Channels on the same voice
     share it (one note at a time), which suits drums.
   * Drag an instrument from the browser onto a rack line to give that line
@@ -259,10 +259,12 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     pattern selector with new and clone.
   * F5 to F9 open the windows, as in FL.
 * **Mixer:** volume, panning, mute and solo per voice, with level meters.
-  The settings are stored in the browser and used by exports (in stereo). A
-  real MSX is mono, so the `.MTK` file does not store them.
+  The settings are stored in the browser and used by exports (in stereo).
+  Most of these machines are mono, so the song files do not store them.
 * **Channel settings** (the instrument editor) come in two styles; switch
-  with the **Classic / Knobs** buttons in its title bar (remembered):
+  with the **Classic / Knobs** buttons in its title bar (remembered). Knobs
+  are for step instruments; wavetable (SCC) and FM instruments, and chips
+  without step knobs, always use their own classic editor:
   * *Classic*: number fields, lists and a grid of step values.
   * *Knobs*: turning knobs for steps, loop, speed and the hardware envelope
     (drag up or down, Shift for fine, wheel or arrow keys, double-click to
@@ -414,7 +416,8 @@ roll, mixer and playlist ask the system instead of assuming the MSX; the MSX's
 own tools (the sound effect tester, the sound library, sample drums, SCC
 waveforms, the cartridge `.ROM` export) stay with the MSX, and are hidden for
 a system without them (`data-feature` in `index.html`). MIDI import makes
-MSX songs. The contract is
+MSX songs (on the ZX Spectrum, Amstrad CPC and Atari ST it keeps the AY
+system). The contract is
 documented in `web/js/systems/index.js` and `web/js/systems/audio.js`.
 
 **PC Engine** (TurboGrafx-16): the HuC6280's six voices, A–F. Every voice

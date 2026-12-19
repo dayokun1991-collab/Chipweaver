@@ -127,7 +127,9 @@ function togglePanel(btn, el) {
 }
 $('v-playlist').onclick = () => togglePanel($('v-playlist'), $('w-playlist'));
 $('v-mixer').onclick = () => togglePanel($('v-mixer'), $('w-mixer'));
-$('mx-close').onclick = () => togglePanel($('v-mixer'), $('w-mixer'));
+$('mx-close').onclick = () => { togglePanel($('v-mixer'), $('w-mixer')); $('v-mixer').focus(); };
+// Escape inside the mixer closes it and gives focus back to its button
+$('w-mixer').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); $('mx-close').onclick(); } });
 
 // piano roll edits also change the playlist previews and the rack
 onRollEdit(() => renderAll());
@@ -277,6 +279,12 @@ function showSystem() {
   hz.value = String(app.hz);
 }
 registerView({ onSystem: showSystem });
+// a closed select changes on arrow keys and letters, which would start a new
+// song (after a prompt) by accident: only Alt+arrows or a click open it
+$('system').addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End' || e.key === 'PageUp' || e.key === 'PageDown' || e.key.length === 1 && e.key !== ' ') e.preventDefault();
+});
 $('system').onchange = async (e) => {
   const system = systemById(e.target.value);
   if (!system || system === app.system) return;
@@ -309,12 +317,19 @@ function openBytes(buf, name, path = null) {
       }
     }
     const system = systemForFile(b, name);
-    if (tag(0) === 'MThd') openMidiImport(buf, name).catch((err) => showStatus(`Could not open ${name}: ${err.message}`, 8000));
-    else if (/\.(mid|midi|rmi)$/i.test(name)) showStatus(`${name} is not a MIDI file, or it is damaged`, 8000);
+    if (tag(0) === 'MThd') { openMidiImport(buf, name).catch((err) => showStatus(`Could not open ${name}: ${err.message}`, 8000)); return 'midi'; }
+    if (/\.(mid|midi|rmi)$/i.test(name)) { showStatus(`${name} is not a MIDI file, or it is damaged`, 8000); return false; }
     // (no system knows it: the current one's message says what is wrong)
-    else loadSong((system || app.system).songFromFile(b), `Opened ${name}`, null, { path, ...(system ? { system } : {}) });
-  } catch (err) { showStatus(`Could not open ${name}: ${err.message}`, 8000); }
+    loadSong((system || app.system).songFromFile(b), `Opened ${name}`, null, { path, ...(system ? { system } : {}) });
+    return true;
+  } catch (err) { showStatus(`Could not open ${name}: ${err.message}`, 8000); return false; }
 }
+// (several files at once: one opens; the note says so, after what the opening said)
+const moreNote = (ok, name, more) => {
+  if (!more) return;
+  if (ok === true) showStatus(`Opened ${name} – one song opens at a time (${more} more not opened)`, 6000);
+  else if (ok === 'midi') showStatus(`Importing ${name} – one file opens at a time (${more} more not opened)`, 6000);
+};
 async function openDialog() {
   if (!await confirmDiscard()) return;
   if (!desk) { $('file-open').click(); return; }
@@ -348,9 +363,10 @@ document.addEventListener('drop', async (e) => {
   if (busy() || document.querySelector('dialog[open]')) { showStatus(`${f.name} was not opened: finish what is open first`, 6000); return; }
   if (!await confirmDiscard()) return;
   try {
-    if (desk) { const r = await desk.openDropped(f); openBytes(r.data, r.name, new RegExp(`\\.(${songExtRe()})$`, 'i').test(r.name) ? r.path : null); }
-    else openBytes(await f.arrayBuffer(), f.name);
-    if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
+    let ok;
+    if (desk) { const r = await desk.openDropped(f); ok = openBytes(r.data, r.name, new RegExp(`\\.(${songExtRe()})$`, 'i').test(r.name) ? r.path : null); }
+    else ok = openBytes(await f.arrayBuffer(), f.name);
+    moreNote(ok, f.name, more);
   } catch (err) { showStatus(`Could not open ${f.name}: ${err.message}`, 8000); }
 });
 
@@ -454,7 +470,7 @@ async function exportMidi() {
 async function exportVgm() {
   const { vgm, seconds, loopSeconds } = app.system.makeVgm(app.song.data, { hz: app.hz, mixer: app.mixer, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
   if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) { $('exp-msg').textContent = 'Not saved.'; return; }
-  const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  const t = (s) => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
   // (a song that does not come back to its loop within 90 minutes is cut there)
   const cutNote = !loopSeconds && seconds >= 90 * 60 - 2 ? ' The song is longer than 90 minutes: the file stops there, with no loop.' : '';
   $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.${cutNote}`;
@@ -587,8 +603,7 @@ if (desk) {
     if (!await confirmDiscard()) { showStatus(`${fileName(path)} was not opened`, 6000); return; }
     try {
       const f = await desk.readFile(path);
-      openBytes(f.data, f.name, new RegExp(`\\.(${songExtRe()})$`, 'i').test(f.name) ? f.path : null);
-      if (more) showStatus(`Opened ${f.name} – one song opens at a time (${more} more not opened)`, 6000);
+      moreNote(openBytes(f.data, f.name, new RegExp(`\\.(${songExtRe()})$`, 'i').test(f.name) ? f.path : null), f.name, more);
     } catch (err) { showStatus(`Could not open ${fileName(path)}: ${err.message}`, 8000); }
   });
   // a song file from outside that can't be opened (not a song, not on this computer)

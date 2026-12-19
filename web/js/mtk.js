@@ -388,6 +388,7 @@ export class Song {
     d[S_PATLEN] = clamp(d[S_PATLEN], 1, 64);
     d[S_LEN] = clamp(d[S_LEN], 1, ORDMAX);
     if (d[S_LOOP] >= d[S_LEN]) d[S_LOOP] = 0;
+    if (d[S_GROOVE] > 8) d[S_GROOVE] = 0;          // (the engine plays no groove longer than 8: none)
     for (let i = 0; i < ORDMAX; i++) if (d[S_ORDERS + i] >= MAXPAT) d[S_ORDERS + i] = 0;
     for (let i = 1; i < NINS; i++) {
       const o = s.insOffset(i);
@@ -412,7 +413,7 @@ function readExt(s, b, o, n) {
     const id = String.fromCharCode(...b.subarray(o, o + 4));
     const L = b[o + 4] | (b[o + 5] << 8) | (b[o + 6] << 16) | (b[o + 7] << 24);
     o += 8;
-    if (L < 0 || o + L > b.length) throw new Error('The .MTK file is damaged (extension ' + id.trim() + ')');
+    if (L < 0 || o + L > b.length) throw new Error(`The .MTK file is damaged (extension ${/^[\x20-\x7e]{4}$/.test(id) ? id.trim() : '?'})`);
     const c = b.subarray(o, o + L), d = s.data;
     if (id === 'END ') return;
     if (id === 'FX2 ') d.set(c.subarray(0, Math.min(L, n * FX2SIZE)), FX2BASE);

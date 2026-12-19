@@ -85,7 +85,7 @@ export const GENESIS = makeSystem({
   chips: {
     fm: fmChip({ label: 'FM', name: 'YM2612 (OPN2)', voices: [0, 1, 2, 3, 4, 5], bank: SCCINS, count: NINS - 1, fm: 'opn', samples: true }),
     psg: {
-      label: 'PSG', name: 'SN76489', voices: [6, 7, 8, 9], bank: 0, count: NINS - 1, stepFlags: [1, 2, 8],
+      label: 'PSG', name: 'SN76489', voices: [6, 7, 8, 9], noiseVoice: 9, bank: 0, count: NINS - 1, stepFlags: [1, 2, 8],
       byteRow: { label: 'NOI', max: 7, title: 'Voice J\'s noise 0-7: 0-2 high, middle, low; 3 at voice I\'s pitch; add 4 for white noise (else periodic)' },
     },
   },

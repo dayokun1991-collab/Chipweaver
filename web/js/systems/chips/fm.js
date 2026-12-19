@@ -55,8 +55,11 @@ class Chan {
 
 // what each chip family shares: envelopes, LFOs and a voice's sample
 class FmCore {
-  constructor(sampleRate, nch, nop, { egBase, modDepth, ksrFn }) {
+  constructor(sampleRate, nch, nop, { egBase, modDepth, ksrFn, damp = false }) {
     this.sr = sampleRate;
+    // (the OPLL's damp: a note keyed on while the last one still sounds first
+    // fades that one out fast, then starts; no click from the phase starting again)
+    this.damp = damp ? 96 / (0.006 * sampleRate) : 0;
     this.ch = Array.from({ length: nch }, () => new Chan(nop));
     this.egBase = egBase; this.modDepth = modDepth;
     this.ksrFn = ksrFn;
@@ -74,7 +77,12 @@ class FmCore {
     o.k[3] = o.hold ? 0 : 96 / decayTime(this.egBase, R(o.sr)) / sr;
     o.k[4] = 96 / decayTime(this.egBase, R(o.rr)) / sr;
   }
-  keyOn(c, o) { if (o.st === 0 || o.st === 4) { this.rates(c, o); o.st = 1; o.phase = 0; if (o.k[1] >= 1) { o.a = 0; o.st = 2; } } }
+  keyOn(c, o) {
+    if (o.st !== 0 && o.st !== 4) return;
+    if (this.damp && o.st === 4 && o.a < 90) { o.st = 5; o.dc = c; return; }
+    this.start(c, o);
+  }
+  start(c, o) { this.rates(c, o); o.st = 1; o.phase = 0; if (o.k[1] >= 1) { o.a = 0; o.st = 2; } }
   keyOff(o) { if (o.st && o.st !== 4) o.st = 4; }
   env(o) {
     switch (o.st) {
@@ -82,6 +90,7 @@ class FmCore {
       case 2: o.a += o.k[2]; if (o.a >= o.sl) { o.a = o.sl; o.st = 3; } break;
       case 3: o.a += o.k[3]; break;
       case 4: o.a += o.k[4]; break;
+      case 5: o.a += this.damp; if (o.a >= 90) this.start(o.dc, o); break;
       default: return;
     }
     if (o.a >= 96) { o.a = 96; if (o.st > 2) o.st = 0; }
@@ -168,7 +177,7 @@ export const OPLL_CLOCK = 3579545;
 
 export class OPLL extends FmCore {
   constructor(sampleRate, clock = OPLL_CLOCK) {
-    super(sampleRate, 9, 2, { egBase: 39.28064 * OPLL_CLOCK / clock, modDepth: 2, ksrFn: (c, o) => (o.ksr ? c.kc : c.kc >> 2) });
+    super(sampleRate, 9, 2, { egBase: 39.28064 * OPLL_CLOCK / clock, modDepth: 2, ksrFn: (c, o) => (o.ksr ? c.kc : c.kc >> 2), damp: true });
     this.base = clock / 72;
     this.r = new Uint8Array(0x40);
     this.amDb = 4.8; this.vibC = 13.75;

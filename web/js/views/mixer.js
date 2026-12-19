@@ -11,7 +11,7 @@ function build() {
   for (let v = 0; v < built; v++) {
     const name = `Voice ${voiceName(v)}`;
     h += `<div class="mx-strip${voiceCss(v)}" data-v="${v}">
-      <div class="mx-name">${name}${voiceCss(v) ? ` <small>${chipLabel(chipOf(v))}</small>` : ''}</div>
+      <div class="mx-name" title="${name}${voiceCss(v) ? ` ${chipLabel(chipOf(v))}` : ''}">${name}${voiceCss(v) ? ` <small>${chipLabel(chipOf(v))}</small>` : ''}</div>
       <div class="mx-mid">
         <div class="mx-meter" aria-hidden="true"><i></i></div>
         <input class="mx-fader" type="range" min="0" max="150" aria-label="${name} volume" title="Volume">
@@ -55,10 +55,13 @@ function onMute() {
   });
 }
 
-// solo = every other voice muted
+// solo: the voice whose S was pressed, while every other voice is still muted
+// (muting voices one by one until one is left is not a solo)
+let soloed = -1;
 function soloVoice() {
-  const n = voiceCount(), on = app.mute.slice(0, n).map((m) => !m);
-  return on.filter(Boolean).length === 1 && n > 1 ? on.indexOf(true) : -1;
+  const n = voiceCount();
+  if (soloed < 0 || soloed >= n) return -1;
+  return app.mute.slice(0, n).every((m, i) => m === (i !== soloed)) ? soloed : -1;
 }
 const none = () => new Array(app.system.maxVoices).fill(false);
 
@@ -107,9 +110,12 @@ strips.addEventListener('click', (e) => {
   if (e.target.closest('.mx-mute')) {
     const m = soloVoice() >= 0 ? none() : [...app.mute];
     m[v] = !m[v];
+    soloed = -1;
     setMute(m);
   } else if (e.target.closest('.mx-solo')) {
-    setMute(soloVoice() === v ? none() : app.mute.map((m, i) => (i < voiceCount() ? i !== v : m)));   // hidden voices keep their state
+    const off = soloVoice() === v;
+    soloed = off ? -1 : v;
+    setMute(off ? none() : app.mute.map((m, i) => (i < voiceCount() ? i !== v : m)));   // hidden voices keep their state
   }
 });
 

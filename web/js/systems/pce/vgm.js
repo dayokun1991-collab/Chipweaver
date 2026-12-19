@@ -41,7 +41,9 @@ export function balance(gain = 1, pan = 0) {
 export function makePceVgm(songData, { title = '', date = '', mixer = null } = {}) {
   const engine = new PceEngine(songData.slice());
   WAVES.clear();
-  const { frames, loopStart } = playFrames(songData, { engine, snap });
+  // (the loop needs the voices playing the same: see playFrames)
+  const state = (e) => e.voices().map((v) => (v.vol ? `${v.per},${v.vol},${v.noise},${v.wave},${v.nf}` : '-')).join(';');
+  const { frames, loopStart } = playFrames(songData, { engine, snap, state });
   const perFrame = VGM_RATE / PCE_HZ;
   const cmd = [];
   const w = (r, v) => cmd.push(0xb9, r, v & 255);

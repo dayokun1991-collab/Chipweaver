@@ -4,7 +4,7 @@
 // usage: node test/web/vgm_test.mjs song.mtk...
 import { readFileSync } from 'node:fs';
 import { Song, I_SHAPE } from '../../web/js/mtk.js';
-import { makeVgm, playFrames, MSX_PSG_CLOCK, VGM_RATE } from '../../web/js/vgm.js';
+import { makeVgm, playFrames, psgState, MSX_PSG_CLOCK, VGM_RATE } from '../../web/js/vgm.js';
 import { burstTimes } from '../../web/js/engine.js';
 import { kitSample } from '../../web/js/samples.js';
 import { sccSong } from '../replayer/scc_song.mjs';
@@ -111,7 +111,7 @@ for (const path of process.argv.slice(2)) {
     } else if (c === 0x61 || c === 0x62 || c === 0x63) { states.push(state.slice()); i += c === 0x61 ? 3 : 1; } else if (c === 0x66) break; else { ok = false; break; }
   }
   check('SCC: only known commands and registers', ok);
-  const { frames } = playFrames(song.data);
+  const { frames } = playFrames(song.data, { state: psgState });
   let bad = -1;
   for (let f = 0; f < frames.length && bad < 0; f++) if (states[f].join() !== Array.from(frames[f].scc).join()) bad = f;
   check(`SCC: the writes give the engine's SCC in every frame`, bad < 0 && states.length === frames.length, bad >= 0 ? `frame ${bad}` : `${frames.length} frames`);

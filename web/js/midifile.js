@@ -41,7 +41,8 @@ export function parseMidi(buf) {
     if (id !== 'MTrk') { o = end; continue; }
     let p = o + 8, tick = 0, run = 0;
     const open = new Map();
-    const vlq = () => { let v = 0, c; do { c = b[p++]; v = (v << 7) | (c & 127); } while (c & 128 && p < end); return v; };
+    // (a number of at most 4 bytes, never negative: a damaged file cannot send the reading back)
+    const vlq = () => { let v = 0, c, k = 0; do { c = b[p++]; v = v * 128 + (c & 127); } while (c & 128 && p < end && ++k < 4); return Math.min(v, 0x0fffffff); };
     while (p < end) {
       tick += vlq();
       let st = b[p];
