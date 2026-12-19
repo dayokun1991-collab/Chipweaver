@@ -1,4 +1,4 @@
-// Browser checks for bugs found by making songs in Polychip: names
+// Browser checks for bugs found by making songs in Chipweaver: names
 // from files are shown as text, sound files that cannot make a sample are
 // refused, fields show what was kept, keyboard use, the piano roll keeps the
 // second effect column.

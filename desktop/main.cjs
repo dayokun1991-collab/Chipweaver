@@ -1,4 +1,4 @@
-// Polychip as a desktop program: the web Studio (../web) in an
+// Chipweaver as a desktop program: the web Studio (../web) in an
 // Electron window, with native file dialogs, a menu and "save changes?" on
 // close. The page talks to this file only through preload.cjs.
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session, shell } = require('electron');
@@ -65,7 +65,7 @@ const debugSwitch = () => process.argv.slice(1).some((a) => {
   return m && DEBUG_SWITCHES.includes(m[1].toLowerCase());
 }) || DEBUG_SWITCHES.some((s) => app.commandLine.hasSwitch(s));
 if (PACKAGED && !TEST_BUILD && debugSwitch()) {
-  process.stderr.write('Polychip: debugging switches are not available in this build\n');
+  process.stderr.write('Chipweaver: debugging switches are not available in this build\n');
   app.exit(1);
   process.exit(1);
 }
@@ -109,11 +109,15 @@ if (process.platform === 'linux' && process.env.XDG_CONFIG_HOME !== undefined) {
   }
 }
 
-// the program was called MSXTRACK Studio: its settings, autosave and recent
-// song stay in that folder (a profile given with --user-data-dir stays)
-if (!app.commandLine.hasSwitch('user-data-dir')) {
-  const old = path.join(app.getPath('appData'), 'MSXTRACK Studio');
-  try { if (!fs.existsSync(app.getPath('userData')) && fs.statSync(old).isDirectory()) app.setPath('userData', old); } catch { /* none */ }
+// the program was called Polychip, and MSXTRACK Studio before that: its
+// settings, autosave and recent song stay in the newest of those folders (a
+// profile given with --user-data-dir stays)
+// (app.getPath('userData') makes the folder, so it is not asked for here)
+if (!app.commandLine.hasSwitch('user-data-dir') && !fs.existsSync(path.join(app.getPath('appData'), app.getName()))) {
+  for (const name of ['Polychip', 'MSXTRACK Studio']) {
+    const old = path.join(app.getPath('appData'), name);
+    try { if (fs.statSync(old).isDirectory()) { app.setPath('userData', old); break; } } catch { /* none */ }
+  }
 }
 
 // only one copy runs: opening another song file hands it to the open window
@@ -298,7 +302,7 @@ function menu() {
         { label: 'MSXTRACK Help', accelerator: 'F1', click: send('help') },
         { label: 'Project page', click: () => openOutside('https://github.com/dayokun1991-collab/msxtrack') },
         { type: 'separator' },
-        { label: 'About Polychip', click: about },
+        { label: 'About Chipweaver', click: about },
       ],
     },
   ];
@@ -455,7 +459,7 @@ function popupOpens() {
 function about() {
   popupOpens();
   dialog.showMessageBox(win, {
-    type: 'info', title: 'About Polychip', message: `Polychip ${app.getVersion()}`,
+    type: 'info', title: 'About Chipweaver', message: `Chipweaver ${app.getVersion()}`,
     detail: 'A chiptune music tracker for 12 systems: MSX (PSG and Konami SCC), MSX-MUSIC, PC Engine, NES, Game Boy, Master System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC and Atari ST.\n\n'
       + `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}.\n`
       + 'MP3 export: lamejs 1.2.1, under the GNU LGPL.\n'
@@ -516,7 +520,7 @@ function crashed(details) {
   if (!win || win.isDestroyed()) return;
   dialog.showMessageBox(win, {
     type: 'error', buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 1,
-    message: 'Polychip stopped working',
+    message: 'Chipweaver stopped working',
     detail: `Reload brings back the song as it was autosaved a moment ago.${details?.reason ? ` (${details.reason})` : ''}`,
   }).then((r) => {
     if (!win || win.isDestroyed()) return;
@@ -530,7 +534,7 @@ async function notAnswering() {
   if (!closing || !win || win.isDestroyed()) return;
   const r = await dialog.showMessageBox(win, {
     type: 'warning', buttons: ['Close Anyway', 'Wait'], defaultId: 1, cancelId: 1,
-    message: 'Polychip is not responding',
+    message: 'Chipweaver is not responding',
     detail: 'Closing it now loses the changes made since the last autosave (a few seconds).',
   });
   if (!closing || !win || win.isDestroyed()) return;   // the page answered meanwhile
@@ -559,7 +563,7 @@ function keepBounds() {
 function createWindow() {
   win = new BrowserWindow({
     ...lastBounds(), minWidth: 1024, minHeight: 640,
-    backgroundColor: '#1e2226', show: false, title: 'Polychip',
+    backgroundColor: '#1e2226', show: false, title: 'Chipweaver',
     ...windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const HERE = __dirname, DESK = path.join(HERE, '..'), OUT = path.join(HERE, 'out');
-const PRODUCT = 'Polychip';
+const PRODUCT = 'Chipweaver';
 const OSES = {
   windows: {
     host: 'win32', dist: ['dist/win-unpacked'],
@@ -238,7 +238,7 @@ ${leftOut.length ? `\nNOTE: this build has no ${leftOut.join(', ')} program.\n` 
 ${Object.keys(found).map((os) => `     ${(depotIds[os] || `DEPOT_ID_${os.toUpperCase()}`).padEnd(18)} ${OSNAME[os]}`).join('\n')}
 
 2. Installation > General Installation:
-   Install Folder: Polychip
+   Install Folder: Chipweaver
    Launch Options, one for each system (no arguments, Operating System set,
    CPU Architecture 64-bit):
 ${Object.keys(found).map((os) => `     ${OSNAME[os].padEnd(16)} Executable: ${OSES[os].launch}`).join('\n')}

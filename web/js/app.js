@@ -1,4 +1,4 @@
-// Polychip: an FL Studio-style editor for MSX music.
+// Chipweaver: an FL Studio-style editor for MSX music.
 import { MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
 import { renderSong, toWav, toMp3, MAX_SECONDS } from './export.js';

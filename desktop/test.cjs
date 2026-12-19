@@ -61,7 +61,7 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   let { app, page, errors } = await launch();
   const ev = (fn, arg) => page.evaluate(fn, arg);
 
-  check('the Studio opens in its own window', (await page.title()).includes('Polychip'), await page.title());
+  check('the Studio opens in its own window', (await page.title()).includes('Chipweaver'), await page.title());
   check('the page has the desktop bridge', await ev(() => typeof window.msxdesk?.saveFile === 'function'));
   check('the page has no Node access', await ev(() => typeof require === 'undefined' && typeof process === 'undefined'));
 
@@ -778,6 +778,20 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
       const got = await a.evaluate(({ app: ap }) => ({ env: process.env.XDG_CONFIG_HOME ?? null, appData: ap.getPath('appData'), userData: ap.getPath('userData') }));
       const ok = want ? got.env === want && got.appData === want : got.env === null && got.appData === path.join(os.homedir(), '.config');
       check(`XDG_CONFIG_HOME=${x}: ${want ? 'kept' : 'the program starts with ~/.config'}, the --user-data-dir profile stays`, ok && got.userData === path.join(tmp, 'profile'), `${JSON.stringify(got)} ${Date.now() - t0} ms`);
+      await a.close().catch(() => {});
+    }
+    // the program was called Polychip: an existing Polychip settings folder
+    // (settings, autosave, recent song) stays in use; a new user gets Chipweaver
+    for (const [dir, had, want] of [['xdg-old', 'Polychip', 'Polychip'], ['xdg-new', null, 'Chipweaver']]) {
+      const x = path.join(tmp, dir);
+      fs.mkdirSync(had ? path.join(x, had) : x, { recursive: true });
+      const a = await Promise.race([
+        electron.launch({ executablePath: exe ? path.resolve(exe) : require('electron'), args: baseArgs().filter((s) => !s.startsWith('--user-data-dir')), cwd: __dirname, env: { ...process.env, XDG_CONFIG_HOME: x } }),
+        new Promise((r) => setTimeout(() => r(null), 30000)),
+      ]);
+      if (!a) { check(`settings folder ${want}: the program starts`, false, 'no start in 30 s'); continue; }
+      const got = await a.evaluate(({ app: ap }) => ap.getPath('userData'));
+      check(`settings folder: ${had ? 'an existing Polychip folder stays in use' : 'a new user gets the Chipweaver folder'}`, got === path.join(x, want), got);
       await a.close().catch(() => {});
     }
   }

@@ -77,7 +77,7 @@ export function makePceVgm(songData, { title = '', date = '', mixer = null } = {
     while (n > 0) { const k = Math.min(n, 65535); if (k === 735) cmd.push(0x62); else cmd.push(0x61, k & 255, k >> 8); n -= k; }
   });
   cmd.push(0x66);
-  const tag = gd3({ title, date, system: 'PC Engine', notes: 'Made with Polychip' });
+  const tag = gd3({ title, date, system: 'PC Engine', notes: 'Made with Chipweaver' });
   const head = 0x100, size = head + cmd.length + tag.length;
   const out = new Uint8Array(size), v = new DataView(out.buffer);
   out.set([0x56, 0x67, 0x6d, 0x20], 0);         // "Vgm "

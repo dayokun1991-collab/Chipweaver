@@ -1,4 +1,4 @@
-// Combination test of Polychip: every window edits the same song, so
+// Combination test of Chipweaver: every window edits the same song, so
 // this checks edits across windows, playback during edits, undo/redo across
 // windows, limits, keyboard contexts, reload, every export option, and ends
 // with a randomised "monkey" run that checks invariants as it goes.

@@ -80,7 +80,7 @@ export function playFrames(songData, { engine = null, snap = null, state = null 
 
 export function gd3(tags) {
   const sys = tags.system || 'MSX';
-  const strs = [tags.title, '', tags.game || '', '', sys, sys, tags.author || '', '', tags.date || '', 'Polychip', tags.notes || ''];
+  const strs = [tags.title, '', tags.game || '', '', sys, sys, tags.author || '', '', tags.date || '', 'Chipweaver', tags.notes || ''];
   const parts = [];
   for (const s of strs) { for (let i = 0; i < s.length; i++) parts.push(s.charCodeAt(i)); parts.push(0); }   // (UTF-16: a character past FFFF is its two halves)
   const body = new Uint8Array(parts.length * 2);
@@ -168,7 +168,7 @@ export function makeVgm(songData, { hz = 60, title = '', date = '', clock = MSX_
   });
   cmd.push(0x66);
 
-  const tag = gd3({ title, date, system, notes: 'Made with Polychip' });
+  const tag = gd3({ title, date, system, notes: 'Made with Chipweaver' });
   const head = 0x100, size = head + cmd.length + tag.length;
   const out = new Uint8Array(size), v = new DataView(out.buffer);
   out.set([0x56, 0x67, 0x6d, 0x20], 0);                  // "Vgm "

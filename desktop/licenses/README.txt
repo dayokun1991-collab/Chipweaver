@@ -1,4 +1,4 @@
-Polychip - third-party licenses
+Chipweaver - third-party licenses
 ======================================
 
 lamejs 1.2.1 (https://github.com/zhuker/lamejs), the MP3 encoder used by

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Polychip song files, for shared-mime-info: so a file manager knows
+<!-- Chipweaver song files, for shared-mime-info: so a file manager knows
      a .ptk file is application/x-msxtrack-pce and opens it in the program.
      Install with xdg-mime install (and its no-vendor option). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">

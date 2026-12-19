@@ -43,7 +43,7 @@ jobs:
             runner: windows-2022
             target: --win dir
             out: dist/win-unpacked
-            exe: dist/win-unpacked/Polychip.exe
+            exe: dist/win-unpacked/Chipweaver.exe
           - os: linux
             runner: ubuntu-24.04
             target: --linux dir
@@ -53,7 +53,7 @@ jobs:
             runner: macos-latest
             target: --mac dir --universal
             out: dist/mac-universal
-            exe: dist/mac-universal/Polychip.app/Contents/MacOS/Polychip
+            exe: dist/mac-universal/Chipweaver.app/Contents/MacOS/Chipweaver
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -90,12 +90,12 @@ jobs:
         env:
           SIGNED: ${{ secrets.CSC_LINK != '' }}
         run: |
-          app="${{ matrix.out }}/Polychip.app"
+          app="${{ matrix.out }}/Chipweaver.app"
           # signed with the certificate: it must verify as it is (never replaced);
           # unsigned: an ad-hoc signature, which Apple silicon needs to start it at all
           if [ "$SIGNED" != true ]; then codesign --force --deep --sign - "$app"; fi
           codesign --verify --deep --strict --verbose=2 "$app"
-          lipo "$app/Contents/MacOS/Polychip" -verify_arch x86_64 arm64
+          lipo "$app/Contents/MacOS/Chipweaver" -verify_arch x86_64 arm64
       - name: Check the build (fuses, switches, it starts)
         working-directory: desktop
         shell: bash
@@ -163,7 +163,7 @@ jobs:
             else echo "::warning::no $os build: it is not in the Steam folder"; fi
           done
           [ "$GITHUB_REF_TYPE" = tag ] && set -- "$@" --require windows,linux,macos
-          node desktop/steam/make-steam.cjs "$@" --desc "Polychip ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
+          node desktop/steam/make-steam.cjs "$@" --desc "Chipweaver ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
           tar -C desktop/steam/out -czf steam.tgz .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:

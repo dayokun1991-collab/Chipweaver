@@ -2,11 +2,11 @@
 
 **Website, downloads and audio demos:** https://dayokun1991-collab.github.io/msxtrack/
 
-**Polychip** is the desktop and browser studio that grew out of it: the same
+**Chipweaver** (formerly Polychip) is the desktop and browser studio that grew out of it: the same
 editor for 12 systems (MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master
 System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC,
 Atari ST).
-See [Polychip](#polychip-web-version) below.
+See [Chipweaver](#chipweaver-web-version) below.
 
 MSXTRACK is a music tracker that runs **on the MSX itself**. It is a 16KB ROM
 cartridge written in Z80 assembly that turns any MSX into a complete
@@ -202,7 +202,7 @@ its steps follow after the last step, for sounds longer than 16 steps. The
 *fine* flag makes that step's sweep a fixed pitch offset instead of adding
 up. Older songs have zeros there, so they play as before.
 
-**Extensions.** Polychip can add more after the patterns, in an
+**Extensions.** Chipweaver can add more after the patterns, in an
 `"MTKX"` trailer of chunks: a 4-letter id, a 4-byte length, the data, and an
 `"END "` chunk to finish. The cartridge tracker loads such files (it skips
 the trailer); the MTKPLAY replayer plays them.
@@ -217,9 +217,9 @@ the trailer); the MTKPLAY replayer plays them.
 
 Tape files are the same bytes followed by a one-byte checksum.
 
-## Polychip (web version)
+## Chipweaver (web version)
 
-`web/` is Polychip, a browser version of the tracker that works like FL Studio:
+`web/` is Chipweaver, a browser version of the tracker that works like FL Studio:
 https://dayokun1991-collab.github.io/msxtrack/app/
 
 * **Playlist:** the song's order list as pattern clips on a timeline.
@@ -627,8 +627,8 @@ in `desktop/steam/out` with the SteamPipe script (`desktop/steam/make-steam.cjs`
 `content/<system>` is a depot's files, `scripts/app_build.vdf` uploads them
 (`steamcmd +login <account> +run_app_build "$PWD/scripts/app_build.vdf" +quit`,
 from that folder) and `LAUNCH.txt` lists what to set in Steamworks: the
-depots' systems, the launch options (`Polychip.exe` on Windows,
-`msxtrack-studio.sh` on Linux, `Polychip.app` on macOS, which needs
+depots' systems, the launch options (`Chipweaver.exe` on Windows,
+`msxtrack-studio.sh` on Linux, `Chipweaver.app` on macOS, which needs
 macOS 13 or later), and setting the build live. The ids come from
 `STEAM_APP_ID` and `STEAM_DEPOT_WINDOWS` / `_LINUX` / `_MACOS`; they are never
 guessed (a missing one leaves a placeholder that steamcmd refuses, a wrong
@@ -770,6 +770,6 @@ test/run_tests.sh   # optional: automated tests in openMSX + C-BIOS
 | `tools/gen_song.py` | Preset instruments and demo song data |
 | `tools/gen_replayer.py` | Builds `replayer/mtkplay.asm` from the engine core (+ `tools/replayer_*.asm`) |
 | `replayer/` | Standalone game replayer and example cartridge (`example/demo.mtk` is the demo song) |
-| `web/` | Polychip: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM/VGM export) |
+| `web/` | Chipweaver: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM/VGM export) |
 | `site/` | The project website (deployed with `.github/workflows/pages.yml`) |
 | `test/` | openMSX tests for the tracker and the replayer (including an emulated disk BDOS); `test/web/` tests the web version |
