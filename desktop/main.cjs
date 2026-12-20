@@ -299,7 +299,7 @@ function menu() {
     {
       label: '&Help',
       submenu: [
-        { label: 'MSXTRACK Help', accelerator: 'F1', click: send('help') },
+        { label: 'Chipweaver Help', accelerator: 'F1', click: send('help') },
         { label: 'Project page', click: () => openOutside('https://github.com/dayokun1991-collab/Chipweaver') },
         { type: 'separator' },
         { label: 'About Chipweaver', click: about },
