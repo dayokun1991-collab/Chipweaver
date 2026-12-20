@@ -129,6 +129,9 @@ let allowClose = false;
 let closing = false;                 // a close request is with the page
 let closeTimer = 0;
 let hung = false;
+let quitting = false;               // the program is ending (Quit, the system), not just the window closing
+let started = false;                // the first window has been made
+const menuQueue = [];               // menu commands for a window not ready yet (macOS: chosen with no window)
 let generation = 0;                 // counts the pages loaded (a reload, after a crash)
 const pending = [];                 // files to open once the page is ready
 const notices = [];                 // messages for the page once it is ready
@@ -187,7 +190,9 @@ function songArgs(argv, cwd) {
 }
 
 function raise() {
-  if (!win) return;
+  // (macOS: the program runs on without a window; a file opened from
+  // Finder brings a new one)
+  if (!win) { if (started && !quitting && !ending) createWindow(); return; }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -253,7 +258,13 @@ function permissions() {
   session.defaultSession.setSpellCheckerLanguages?.([]);
 }
 
-const send = (cmd) => () => win?.webContents.send('menu', cmd);
+// (macOS, no window open: a new window, which gets the command once ready)
+const send = (cmd) => () => {
+  if (win) { win.webContents.send('menu', cmd); return; }
+  if (!started || quitting || ending) return;
+  menuQueue.push(cmd);
+  createWindow();
+};
 function menu() {
   const mac = process.platform === 'darwin';
   const template = [
@@ -540,7 +551,7 @@ function crashed(details) {
     detail: `Reload brings back the song as it was autosaved a moment ago.${details?.reason ? ` (${details.reason})` : ''}`,
   }).then((r) => {
     if (!win || win.isDestroyed()) return;
-    if (r.response === 0) win.webContents.reload(); else { allowClose = true; win.close(); }
+    if (r.response === 0) win.webContents.reload(); else { quitting = true; allowClose = true; win.close(); }
   });
 }
 
@@ -555,7 +566,7 @@ async function notAnswering() {
   });
   if (!closing || !win || win.isDestroyed()) return;   // the page answered meanwhile
   // (close() would wait for the page's unload handlers: destroy() does not)
-  if (r.response === 0) { allowClose = true; win.destroy(); } else closing = false;
+  if (r.response === 0) { allowClose = true; win.destroy(); } else { closing = false; quitting = false; }
 }
 
 // the window's size and place, as the last run left them (on a screen that
@@ -623,7 +634,12 @@ function createWindow() {
     clearTimeout(closeTimer);
     closeTimer = setTimeout(notAnswering, 3000);
   });
-  win.on('closed', () => { win = null; });
+  // (macOS: the program runs on, and a later window starts afresh)
+  win.on('closed', () => {
+    win = null;
+    pageReady = false; allowClose = false; closing = false; hung = false;
+    clearTimeout(closeTimer);
+  });
   win.loadURL(`${ORIGIN}/index.html`);
 }
 
@@ -1122,6 +1138,7 @@ handle('ready', () => {
   if (process.env.MSXDESK_SMOKE === '1') { try { process.stdout.write('MSXDESK READY\n'); } catch { /* nobody reads it */ } allowClose = true; app.quit(); }   // check-release.cjs
   while (notices.length) win.webContents.send('notice', notices.shift());
   while (pending.length) win.webContents.send('open-path', ...pending.shift());
+  while (menuQueue.length) win.webContents.send('menu', menuQueue.shift());
 });
 
 // the page's autosave (localStorage) to disk now, at most every 300 ms
@@ -1135,7 +1152,7 @@ handle('flush', () => {
 handle('zoom', (d) => zoom(Math.sign(Number(d)) || 0));
 
 handle('close-ack', () => { clearTimeout(closeTimer); });
-handle('close-cancelled', () => { clearTimeout(closeTimer); closing = false; });
+handle('close-cancelled', () => { clearTimeout(closeTimer); closing = false; quitting = false; });   // (Cancel: a Quit stops too)
 handle('close', () => { clearTimeout(closeTimer); allowClose = true; win?.close(); });
 
 app.whenReady().then(() => {
@@ -1143,6 +1160,7 @@ app.whenReady().then(() => {
   permissions();
   menu();
   openPaths(songArgs(process.argv, process.cwd()));
+  started = true;
   createWindow();
   // (registered once the program has started: Electron's own handlers, which
   // would close the window as Exit does, are set up before)
@@ -1152,7 +1170,12 @@ app.whenReady().then(() => {
   const dirs = new Set([state.lastDir, ...Object.keys(state.files).map((p) => path.dirname(p))].filter(Boolean));
   for (const d of [...dirs].slice(-5)) cleanTemps(d);
 });
-app.on('window-all-closed', () => app.quit());
+// macOS: closing the window leaves the program running (in the Dock, with
+// its menu bar), as Mac programs do; Quit (Cmd+Q) ends it. Elsewhere the
+// window is the program
+app.on('before-quit', () => { quitting = true; });
+app.on('window-all-closed', () => { if (process.platform !== 'darwin' || quitting) app.quit(); });
+app.on('activate', () => { if (started && !win && !quitting && !ending) createWindow(); });   // (a click on the Dock icon)
 // the system asks the program to end (logging out, shutting down, the
 // terminal closed): no question that nobody may answer. Saves under way
 // finish first; the page keeps the song in its autosave, which the next
