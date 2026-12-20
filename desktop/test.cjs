@@ -658,6 +658,16 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
     const got = xa("print(os.getxattr(f,'user.msxtest').decode())").stdout.trim();
     check('a save keeps the extended attributes', xr === 'ok' && got === 'kept' && fs.readFileSync(path.join(r4, 'pair.mtk'), 'utf8') === 'THREE', `${xr} ${got}`);
   } else console.log('(extended attributes: not available here, not checked)');
+  // the macOS way (the new file starts as a copy of the old one): a shorter
+  // song leaves nothing of the longer one behind, and the mode stays
+  await app.evaluate(() => { globalThis.cloneSaveForTest = true; });
+  fs.writeFileSync(path.join(r4, 'pair.mtk'), 'A MUCH LONGER OLD SONG');
+  fs.chmodSync(path.join(r4, 'pair.mtk'), 0o640);
+  const cr = await saveAs('pair.mtk', 'SHORT');
+  await app.evaluate(() => { globalThis.cloneSaveForTest = false; });
+  check('a save over a copy of the old file (macOS) writes just the new song and keeps the mode',
+    cr === 'ok' && fs.readFileSync(path.join(r4, 'pair.mtk'), 'utf8') === 'SHORT' && (fs.statSync(path.join(r4, 'pair.mtk')).mode & 0o777) === 0o640
+    && !fs.readdirSync(r4).some((n) => n.endsWith('.tmp')), `${cr} ${fs.readFileSync(path.join(r4, 'pair.mtk'), 'utf8')}`);
   // a very long name from the page is trimmed at once
   await stub(app, 'showSaveDialog', { canceled: true });
   const t0 = Date.now();

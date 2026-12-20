@@ -255,7 +255,19 @@ const send = (cmd) => () => win?.webContents.send('menu', cmd);
 function menu() {
   const mac = process.platform === 'darwin';
   const template = [
-    ...(mac ? [{ role: 'appMenu' }] : []),
+    // (About opens the program's own box, with its Licenses button)
+    ...(mac ? [{
+      label: app.name,
+      submenu: [
+        { label: 'About Chipweaver', click: about },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    }] : []),
     {
       label: '&File',
       submenu: [
@@ -296,13 +308,15 @@ function menu() {
         ...(PACKAGED ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }]),
       ],
     },
+    // macOS: Minimize (Cmd+M), Zoom and the window list
+    ...(mac ? [{ role: 'windowMenu' }] : []),
     {
       label: '&Help',
+      role: 'help',                                  // (macOS: its search field)
       submenu: [
         { label: 'Chipweaver Help', accelerator: 'F1', click: send('help') },
         { label: 'Project page', click: () => openOutside('https://github.com/dayokun1991-collab/Chipweaver') },
-        { type: 'separator' },
-        { label: 'About Chipweaver', click: about },
+        ...(mac ? [] : [{ type: 'separator' }, { label: 'About Chipweaver', click: about }]),
       ],
     },
   ];
@@ -813,7 +827,33 @@ async function replaceWith(p, target, st, buf, ctl) {
   await cleanTemps(dir);
   let tmp = tempName(dir);
   let fh;
-  for (let tries = 0; ; tries++) {
+  // macOS: the new file starts as a copy of the old one made by the system's
+  // cp, which takes its extended attributes (Finder tags) and ACLs along (as
+  // Node's copyFile does not); the song is then written over it. Not
+  // possible: a plain new file, as before
+  let cloned = false;
+  if (st && (process.platform === 'darwin' || globalThis.cloneSaveForTest)) {
+    for (let tries = 0; tries < 5; tries++) {
+      try { await (await fs.promises.open(tmp, 'wx', 0o600)).close(); } catch (err) {
+        if (err.code === 'EEXIST') { tmp = tempName(dir); continue; }
+        break;                                      // (the plain way says why)
+      }
+      ownTemps.add(tmp);
+      try {
+        await new Promise((ok, no) => execFile('/bin/cp', ['-p', target, tmp], { timeout: 10000 }, (err) => (err ? no(err) : ok())));
+        fh = await fs.promises.open(tmp, 'r+');
+        cloned = true;
+      } catch {
+        await fh?.close().catch(() => {});
+        fh = null;
+        ownTemps.delete(tmp);
+        await fs.promises.rm(tmp, { force: true }).catch(() => {});
+        tmp = tempName(dir);
+      }
+      break;
+    }
+  }
+  for (let tries = 0; !cloned; tries++) {
     try { fh = await fs.promises.open(tmp, 'wx', st ? st.mode & 0o7777 : 0o666); break; } catch (err) {
       if (err.code === 'EEXIST' && tries < 5) { tmp = tempName(dir); continue; }
       if (st && ['EACCES', 'EPERM', 'ENOSPC', 'EDQUOT'].includes(err.code)) return false;
@@ -822,7 +862,7 @@ async function replaceWith(p, target, st, buf, ctl) {
   }
   ownTemps.add(tmp);
   try {
-    try { await writeAll(fh, buf); } catch (err) {
+    try { await writeAll(fh, buf); if (cloned) await fh.truncate(buf.length); } catch (err) {
       if (st && ['ENOSPC', 'EDQUOT'].includes(err.code)) {
         await fh.close().catch(() => {});
         fh = null;
@@ -832,7 +872,7 @@ async function replaceWith(p, target, st, buf, ctl) {
       throw err;
     }
     if (st) {
-      await copyAttributes(target, tmp);
+      if (!cloned) await copyAttributes(target, tmp);
       await fh.chmod(st.mode & 0o7777).catch(() => {});
       if (process.getuid) await fh.chown(st.uid, st.gid).catch(() => {});
     }
