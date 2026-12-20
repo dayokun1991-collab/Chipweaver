@@ -445,6 +445,12 @@ const menu = (app, cmd) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.
   await second('notes.txt', sub);
   await page.waitForFunction(() => /not a song/.test(document.getElementById('status').textContent), null, { timeout: 5000 }).catch(() => {});
   check('a file that is not a song gets a message', /not a song/.test(await status(page)), await status(page));
+  // ... also handed over by macOS (open-file: a double-click or a drop on the icon)
+  const titleBefore = await page.title();
+  await ev(() => { document.getElementById('status').textContent = ''; });
+  await app.evaluate(({ app: a }, p) => a.emit('open-file', { preventDefault() {} }, p), path.join(sub, 'notes.txt'));
+  await page.waitForFunction(() => /not a song/.test(document.getElementById('status').textContent), null, { timeout: 5000 }).catch(() => {});
+  check('macOS open-file with a file that is not a song: the same message, the song stays', /notes\.txt is not a song/.test(await status(page)) && (await page.title()) === titleBefore, `${await status(page)} | ${await page.title()}`);
   // .rmi (RIFF MIDI) files are taken too
   const midiData = await ev(() => import('./js/midifile.js').then((m) => Array.from(m.songToMidi(window.msxtrack.app.song))).catch(() => []));
   if (midiData.length) {

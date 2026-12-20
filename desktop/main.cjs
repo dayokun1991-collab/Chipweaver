@@ -209,7 +209,9 @@ function openPaths({ out: list, bad }) {
 }
 
 app.on('second-instance', (_e, argv, workingDirectory) => openPaths(songArgs(argv, workingDirectory)));
-app.on('open-file', (e, p) => { e.preventDefault(); openPaths({ out: [p], bad: [] }); });     // macOS: double-click or drop on the icon
+// macOS: double-click or drop on the icon (through the same check as the
+// command line: a file that is not a song gets its message, not an open)
+app.on('open-file', (e, p) => { e.preventDefault(); openPaths(songArgs(['', p])); });
 
 function serve() {
   protocol.handle(SCHEME, async (req) => {
