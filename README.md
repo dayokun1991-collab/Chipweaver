@@ -1,12 +1,10 @@
 # MSXTRACK – an all-in-one chiptune and sound effect maker for MSX
 
-**Website, downloads and audio demos:** https://dayokun1991-collab.github.io/Chipweaver/
-
-**Chipweaver** (formerly Polychip) is the desktop and browser studio that grew out of it: the same
+**Chipweaver** (formerly Polychip) is the desktop studio for Windows, macOS and Linux that grew out of it: the same
 editor for 12 systems (MSX, MSX-MUSIC, PC Engine, NES, Game Boy, Master
 System, Mega Drive, Neo Geo, Sound Blaster, ZX Spectrum 128, Amstrad CPC,
 Atari ST).
-See [Chipweaver](#chipweaver-web-version) below.
+See [Chipweaver](#chipweaver) below.
 
 MSXTRACK is a music tracker that runs **on the MSX itself**. It is a 16KB ROM
 cartridge written in Z80 assembly that turns any MSX into a complete
@@ -217,10 +215,11 @@ the trailer); the MTKPLAY replayer plays them.
 
 Tape files are the same bytes followed by a one-byte checksum.
 
-## Chipweaver (web version)
+## Chipweaver
 
-`web/` is Chipweaver, a browser version of the tracker that works like FL Studio:
-https://dayokun1991-collab.github.io/Chipweaver/app/
+Chipweaver is a tracker for Windows, macOS and Linux that works like FL
+Studio. `web/` is the Studio itself (HTML and JavaScript) and `desktop/`
+makes it a desktop program (see [Desktop version](#desktop-version-desktop)):
 
 * **Playlist:** the song's order list as pattern clips on a timeline.
   * Click a clip to edit its pattern, drag to move, Shift+drag to copy,
@@ -770,6 +769,7 @@ test/run_tests.sh   # optional: automated tests in openMSX + C-BIOS
 | `tools/gen_song.py` | Preset instruments and demo song data |
 | `tools/gen_replayer.py` | Builds `replayer/mtkplay.asm` from the engine core (+ `tools/replayer_*.asm`) |
 | `replayer/` | Standalone game replayer and example cartridge (`example/demo.mtk` is the demo song) |
-| `web/` | Chipweaver: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM/VGM export) |
-| `site/` | The project website (deployed with `.github/workflows/pages.yml`) |
-| `test/` | openMSX tests for the tracker and the replayer (including an emulated disk BDOS); `test/web/` tests the web version |
+| `web/` | Chipweaver's Studio, which the desktop program shows (engine port, sound chip emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM/VGM export) |
+| `desktop/` | Chipweaver for Windows, macOS and Linux (Electron), and its Steam build |
+| `backup/site/` | The old project website, kept for reference (no longer deployed) |
+| `test/` | openMSX tests for the tracker and the replayer (including an emulated disk BDOS); `test/web/` tests the Studio |
