@@ -319,8 +319,10 @@ function openBytes(buf, name, path = null) {
     const system = systemForFile(b, name);
     if (tag(0) === 'MThd') { openMidiImport(buf, name).catch((err) => showStatus(`Could not open ${name}: ${err.message}`, 8000)); return 'midi'; }
     if (/\.(mid|midi|rmi)$/i.test(name)) { showStatus(`${name} is not a MIDI file, or it is damaged`, 8000); return false; }
-    // (no system knows it: the current one's message says what is wrong)
-    loadSong((system || app.system).songFromFile(b), `Opened ${name}`, null, { path, ...(system ? { system } : {}) });
+    // (no system knows its content or its file type: not a song at all, as
+    // the desktop app says of such a file given on the command line)
+    if (!system) { showStatus(`${name} is not a song (${SONG_EXTS.map((x) => `.${x}`).join(', ')}) or MIDI file`, 8000); return false; }
+    loadSong(system.songFromFile(b), `Opened ${name}`, null, { path, system });
     return true;
   } catch (err) { showStatus(`Could not open ${name}: ${err.message}`, 8000); return false; }
 }

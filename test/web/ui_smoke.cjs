@@ -192,6 +192,14 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.setInputFiles('#file-open', mtk);
   await page.waitForFunction(() => window.msxtrack.app.song.name === 'DEMO TUNE');
   check('reopened song keeps the playlist and edits', (await orders()) === '2,1,1,0,2,2' && (await cell(1, 1, 0)).note === 49);
+  // a file that is not a song: said so, and the song stays; a damaged song file: what is wrong with it
+  await page.setInputFiles('#file-open', { name: 'readme.txt', mimeType: 'text/plain', buffer: Buffer.from('hello, not a song') });
+  await page.waitForFunction(() => /readme/.test(document.getElementById('status').textContent), null, { timeout: 5000 }).catch(() => {});
+  check('Open of a file that is not a song: "not a song", the song stays', /readme\.txt is not a song \(\.mtk, .*\) or MIDI file/.test(await page.textContent('#status'))
+    && (await page.evaluate(() => window.msxtrack.app.song.name)) === 'DEMO TUNE', await page.textContent('#status'));
+  await page.setInputFiles('#file-open', { name: 'broken.mtk', mimeType: 'application/octet-stream', buffer: Buffer.from('nonsense') });
+  await page.waitForFunction(() => /broken/.test(document.getElementById('status').textContent), null, { timeout: 5000 }).catch(() => {});
+  check('Open of a damaged .mtk: the MSX song file\'s own message', /Could not open broken\.mtk: Not an MSXTRACK song/.test(await page.textContent('#status')), await page.textContent('#status'));
 
   // ---- export: mono MP3, then stereo WAV with the mixer ----
   const exportAs = async (fmt) => {
